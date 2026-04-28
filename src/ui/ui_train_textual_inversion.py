@@ -1,0 +1,470 @@
+import os
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from types import SimpleNamespace
+
+
+class TextualInversionTrainingUI:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Stable Diffusion Textual Inversion Training")
+        self.root.geometry("1400x1230")
+
+        self._current_runner = None
+        self._current_log_window = None
+
+        self._init_vars()
+        self.setup_ui()
+
+        self.root.protocol("WM_DELETE_WINDOW", self.on_main_window_close)
+
+    def _init_vars(self):
+        self.dataset_folder_var = tk.StringVar()
+        self.output_dir_var = tk.StringVar(value="output_embedding")
+        self.pretrained_model_var = tk.StringVar(value="runwayml/stable-diffusion-v1-5")
+        self.placeholder_token_var = tk.StringVar()
+        self.initializer_token_var = tk.StringVar()
+
+        self.learning_rate_var = tk.DoubleVar(value=5e-4)
+        self.train_batch_size_var = tk.IntVar(value=4)
+        self.max_train_steps_var = tk.IntVar(value=1000)
+        self.seed_var = tk.IntVar(value=42)
+        self.num_workers_var = tk.IntVar(value=2)
+
+        # Additional trainer args
+        self.weight_decay_var = tk.DoubleVar(value=1e-2)
+        self.gradient_accumulation_steps_var = tk.IntVar(value=1)
+        self.max_grad_norm_var = tk.DoubleVar(value=1.0)
+
+        self.resolution_var = tk.IntVar(value=512)
+        self.center_crop_var = tk.BooleanVar(value=False)
+        self.disable_placeholder_injection_var = tk.BooleanVar(value=False)
+        self.caption_prefix_var = tk.StringVar(value="a photo of")
+
+        self.mixed_precision_var = tk.StringVar(value="fp16")
+
+        self.logging_steps_var = tk.IntVar(value=10)
+        self.save_steps_var = tk.IntVar(value=200)
+        self.preview_steps_var = tk.IntVar(value=100)
+
+        self.preview_prompt_var = tk.StringVar(value="")
+        self.preview_inference_steps_var = tk.IntVar(value=20)
+        self.preview_guidance_scale_var = tk.DoubleVar(value=7.5)
+
+        self.validation_samples_to_check_var = tk.IntVar(value=32)
+
+        self.enable_attention_slicing_var = tk.BooleanVar(value=True)
+        self.enable_vae_slicing_var = tk.BooleanVar(value=False)
+        self.enable_vae_tiling_var = tk.BooleanVar(value=False)
+        self.enable_xformers_var = tk.BooleanVar(value=False)
+
+    def setup_ui(self):
+        self.main_frame = ttk.Frame(self.root, padding="10")
+        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        title_label = ttk.Label(
+            self.main_frame,
+            text="Textual Inversion Embedding Manager",
+            font=("Arial", 14, "bold")
+        )
+        title_label.grid(row=0, column=0, columnspan=4, pady=10)
+
+        setup_frame = ttk.LabelFrame(self.main_frame, text="Training Setup", padding="10")
+        setup_frame.grid(row=1, column=0, columnspan=4, sticky=(tk.W, tk.E), pady=5)
+
+        fields = [
+            {"label": "Dataset Folder:", "var": self.dataset_folder_var, "width": 40, "browse": self.select_dataset_folder, "help": "Folder with images and optional .txt captions", "type": "entry"},
+            {"label": "Output Dir:", "var": self.output_dir_var, "width": 40, "browse": self.select_output_dir, "help": "Where to save outputs", "type": "entry"},
+            {"label": "Pretrained Model:", "var": self.pretrained_model_var, "width": 40, "browse": None, "help": "HuggingFace StableDiffusion 1.5 model id or local path", "type": "entry"},
+            {"label": "Placeholder Token:", "var": self.placeholder_token_var, "width": 30, "browse": None, "help": "Token to train, e.g. <my_token>", "type": "entry"},
+            {"label": "Initializer Token:", "var": self.initializer_token_var, "width": 30, "browse": None, "help": "Existing token to initialize from, e.g. 'dog'", "type": "entry"},
+            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "browse": None, "help": "Learning rate for optimizer (default: 5e-4)", "type": "entry"},
+
+            {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "browse": None, "help": "Batch size for training (default: 4)", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "browse": None, "help": "Total training steps (default: 1000)", "type": "entry"},
+            {"label": "Seed:", "var": self.seed_var, "width": 12, "browse": None, "help": "Random seed for reproducibility (default: 42)", "type": "entry"},
+            {"label": "Num Workers:", "var": self.num_workers_var, "width": 12, "browse": None, "help": "Dataloader workers", "type": "entry"},
+            {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "browse": None, "help": "Default: 1e-2", "type": "entry"},
+
+            {"label": "Grad Accumulation:", "var": self.gradient_accumulation_steps_var, "width": 12, "browse": None, "help": "Default: 1", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Grad Norm:", "var": self.max_grad_norm_var, "width": 12, "browse": None, "help": "Default: 1.0", "type": "entry"},
+
+            {"label": "Resolution:", "var": self.resolution_var, "width": 12, "browse": None, "help": "Default: 512", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
+            {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "browse": None, "help": "Default: a photo of", "type": "entry"},
+
+            {"label": "Mixed Precision:", "var": self.mixed_precision_var, "width": 12, "browse": None, "help": "Precision mode", "type": "combo", "values": ["no", "fp16", "bf16"]},
+
+            {"label": "Logging Steps:", "var": self.logging_steps_var, "width": 12, "browse": None, "help": "Default: 10", "type": "entry"},
+            {"label": "Save Steps:", "var": self.save_steps_var, "width": 12, "browse": None, "help": "Default: 200", "type": "entry"},
+            {"label": "Preview Steps:", "var": self.preview_steps_var, "width": 12, "browse": None, "help": "Default: 100", "type": "entry"},
+            {"label": "Preview Prompt:", "var": self.preview_prompt_var, "width": 40, "browse": None, "help": "Optional custom preview prompt", "type": "entry"},
+
+            {"label": "Preview Inference Steps:", "var": self.preview_inference_steps_var, "width": 12, "browse": None, "help": "Default: 20", "type": "combo", "values": [10, 20, 30, 50]},
+            {"label": "Preview Guidance Scale:", "var": self.preview_guidance_scale_var, "width": 12, "browse": None, "help": "Default: 7.5", "type": "entry"},
+            {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "browse": None, "help": "Default: 32", "type": "entry"},
+        ]
+
+        for i, field in enumerate(fields):
+            label = field["label"]
+            var = field["var"]
+            width = field["width"]
+            browse_func = field["browse"]
+            help_text = field["help"]
+            field_type = field.get("type", "entry")
+
+            ttk.Label(setup_frame, text=label).grid(row=i, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
+            if field_type == "combo":
+                widget = ttk.Combobox(
+                    setup_frame,
+                    textvariable=var,
+                    values=field["values"],
+                    width=width,
+                    state="readonly"
+                )
+            else:
+                widget = ttk.Entry(setup_frame, textvariable=var, width=width)
+
+            widget.grid(row=i, column=1, padx=(0, 5), pady=2)
+
+            if browse_func:
+                ttk.Button(setup_frame, text="Browse", command=browse_func).grid(row=i, column=2, padx=(0, 5), pady=2)
+
+            ttk.Label(setup_frame, text=help_text).grid(row=i, column=3, sticky=tk.W, padx=(5, 0), pady=2)
+
+        model_btn_row = len(fields)
+        ttk.Button(setup_frame, text="Select Local\nModel Folder", command=self.select_pretrained_model_dir).grid(
+            row=model_btn_row, column=1, sticky=tk.W, pady=4
+        )
+        ttk.Button(setup_frame, text="Set Workers\nto CPU Cores", command=self.set_workers_to_cpu).grid(
+            row=model_btn_row, column=2, sticky=tk.W, pady=4
+        )
+
+        checks_row = model_btn_row + 1
+        checks_frame = ttk.LabelFrame(self.main_frame, text="Options", padding="10")
+        checks_frame.grid(row=2, column=0, columnspan=4, sticky=(tk.W, tk.E), pady=5)
+
+        ttk.Checkbutton(checks_frame, text="Center Crop", variable=self.center_crop_var).grid(row=0, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Disable Placeholder Injection", variable=self.disable_placeholder_injection_var).grid(row=0, column=1, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable Attention Slicing", variable=self.enable_attention_slicing_var).grid(row=0, column=2, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable VAE Slicing", variable=self.enable_vae_slicing_var).grid(row=1, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable VAE Tiling", variable=self.enable_vae_tiling_var).grid(row=1, column=1, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable xFormers", variable=self.enable_xformers_var).grid(row=1, column=2, sticky=tk.W, padx=5)
+
+        self._setup_bottom_controls()
+
+    def _setup_bottom_controls(self):
+        button_frame = ttk.Frame(self.main_frame)
+        button_frame.grid(row=3, column=0, columnspan=4, pady=20)
+
+        self.start_button = ttk.Button(button_frame, text="Start Training", command=self.run_all)
+        self.start_button.pack(side=tk.LEFT, padx=5)
+
+        self.stop_button = ttk.Button(button_frame, text="Stop Training", command=self.stop_training)
+        self.stop_button.pack(side=tk.LEFT, padx=5)
+
+        ttk.Button(button_frame, text="Reset", command=self.reset_all).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window).pack(side=tk.LEFT, padx=5)
+        ttk.Button(button_frame, text="Exit", command=self.on_main_window_close).pack(side=tk.LEFT, padx=5)
+
+    def set_workers_to_cpu(self):
+        cpu_count = os.cpu_count() or 2
+        self.num_workers_var.set(cpu_count)
+
+    def select_output_dir(self):
+        folder_selected = filedialog.askdirectory(title="Select Output Directory")
+        if folder_selected:
+            self.output_dir_var.set(folder_selected)
+
+    def select_pretrained_model_dir(self):
+        folder_selected = filedialog.askdirectory(title="Select Local Pretrained Model Folder")
+        if folder_selected:
+            self.pretrained_model_var.set(folder_selected)
+
+    def select_dataset_folder(self):
+        folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
+        if folder_selected:
+            self.dataset_folder_var.set(folder_selected)
+
+    def show_help_window(self):
+        import tkinter.font as tkfont
+        try:
+            from .markdown_formatter import SimpleMarkdownText
+        except ImportError:
+            from markdown_formatter import SimpleMarkdownText
+
+        help_win = tk.Toplevel(self.root)
+        help_win.title("Help / FAQ")
+        help_win.geometry("900x1250")
+        help_win.resizable(True, True)
+
+        default_font = tkfont.nametofont("TkDefaultFont")
+        text = SimpleMarkdownText(help_win, wrap=tk.WORD, font=default_font)
+        text.pack(expand=True, fill=tk.BOTH, padx=10, pady=10)
+
+        md_path = os.path.join(os.path.dirname(__file__), "help_faq_train_textual_inversion.md")
+        try:
+            with open(md_path, "r", encoding="utf-8") as f:
+                help_content = f.read()
+        except Exception as e:
+            help_content = f"Help content could not be loaded.\n\nError: {e}"
+
+        text.insert_markdown(help_content)
+        text.config(state="disabled")
+        ttk.Button(help_win, text="Close", command=help_win.destroy).pack(pady=10)
+
+    def _build_args(self):
+        return SimpleNamespace(
+            dataset_dir=self.dataset_folder_var.get().strip(),
+            output_dir=self.output_dir_var.get().strip(),
+            pretrained_model_name_or_path=self.pretrained_model_var.get().strip(),
+            placeholder_token=self.placeholder_token_var.get().strip(),
+            initializer_token=self.initializer_token_var.get().strip() or None,
+            learning_rate=self.learning_rate_var.get(),
+            train_batch_size=self.train_batch_size_var.get(),
+            max_train_steps=self.max_train_steps_var.get(),
+            seed=self.seed_var.get(),
+            num_workers=self.num_workers_var.get(),
+
+            weight_decay=self.weight_decay_var.get(),
+            gradient_accumulation_steps=self.gradient_accumulation_steps_var.get(),
+            max_grad_norm=self.max_grad_norm_var.get(),
+
+            resolution=self.resolution_var.get(),
+            center_crop=self.center_crop_var.get(),
+            disable_placeholder_injection=self.disable_placeholder_injection_var.get(),
+            caption_prefix=self.caption_prefix_var.get().strip(),
+
+            mixed_precision=self.mixed_precision_var.get().strip(),
+
+            logging_steps=self.logging_steps_var.get(),
+            save_steps=self.save_steps_var.get(),
+            preview_steps=self.preview_steps_var.get(),
+
+            preview_prompt=self.preview_prompt_var.get().strip() or None,
+            preview_inference_steps=self.preview_inference_steps_var.get(),
+            preview_guidance_scale=self.preview_guidance_scale_var.get(),
+
+            validation_samples_to_check=self.validation_samples_to_check_var.get(),
+
+            enable_attention_slicing=self.enable_attention_slicing_var.get(),
+            enable_vae_slicing=self.enable_vae_slicing_var.get(),
+            enable_vae_tiling=self.enable_vae_tiling_var.get(),
+            enable_xformers=self.enable_xformers_var.get(),
+        )
+
+    def stop_training(self):
+        if self._current_runner and self._current_runner.is_running():
+            self._current_runner.stop()
+
+    def run_all(self):
+        from tkinter.scrolledtext import ScrolledText
+
+        if self._current_runner and self._current_runner.is_running():
+            messagebox.showwarning("Training Running", "A training job is already running.")
+            return
+
+        try:
+            from src.logic.step5_train_textual_inversion import TextualInversionTrainer
+        except ImportError:
+            messagebox.showerror("Import Error", "Could not import TextualInversionTrainer.")
+            return
+
+        try:
+            from src.logic.training_runner import TrainingRunner
+        except ImportError:
+            messagebox.showerror("Import Error", "Could not import TrainingRunner.")
+            return
+
+        args = self._build_args()
+
+        if not args.dataset_dir or not os.path.isdir(args.dataset_dir):
+            messagebox.showerror("Invalid Dataset", "Please select a valid dataset folder.")
+            return
+
+        if not args.placeholder_token:
+            messagebox.showerror("Missing Placeholder Token", "Placeholder token is required.")
+            return
+
+        if not args.pretrained_model_name_or_path:
+            messagebox.showerror("Missing Model", "Pretrained model path or HF id is required.")
+            return
+
+        log_window = tk.Toplevel(self.root)
+        log_window.title("Training Log")
+        log_window.geometry("900x700")
+
+        main_vframe = ttk.Frame(log_window)
+        main_vframe.pack(fill=tk.BOTH, expand=True)
+
+        status_var = tk.StringVar(value="Idle")
+        status_label = ttk.Label(main_vframe, textvariable=status_var, font=("Arial", 12, "italic"))
+        status_label.pack(pady=5)
+
+        progress_frame = ttk.Frame(main_vframe)
+        progress_frame.pack(fill=tk.X, padx=10, pady=5)
+
+        progress_label = ttk.Label(progress_frame, text=f"Progress: Step 0/{args.max_train_steps}")
+        progress_label.pack(side=tk.LEFT)
+
+        progress_var = tk.DoubleVar(value=0)
+        progress_bar = ttk.Progressbar(
+            progress_frame,
+            variable=progress_var,
+            maximum=args.max_train_steps,
+            length=400
+        )
+        progress_bar.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
+
+        log_text = ScrolledText(main_vframe, width=100, height=20, font=("Consolas", 10))
+        log_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
+        log_text.tag_config("info", foreground="blue")
+        log_text.tag_config("warning", foreground="orange")
+        log_text.tag_config("error", foreground="red")
+
+        clear_btn = ttk.Button(main_vframe, text="Clear Log", command=lambda: log_text.delete("1.0", tk.END))
+        clear_btn.pack(pady=5)
+
+        image_frame = ttk.Frame(log_window)
+        image_frame.pack(fill=tk.BOTH, padx=10, pady=5)
+
+        image_label = ttk.Label(image_frame, text="Sample Output:")
+        image_label.pack(anchor=tk.W)
+
+        preview_img_label = ttk.Label(image_frame)
+        preview_img_label.pack()
+
+        self._current_log_window = log_window
+        self.start_button.config(state=tk.DISABLED)
+
+        def safe_after(fn, *a, **kw):
+            if log_window.winfo_exists():
+                log_window.after(0, lambda: fn(*a, **kw))
+
+        def on_status(msg):
+            safe_after(status_var.set, msg)
+
+        def on_progress(step, max_steps):
+            def update():
+                percent = (step / max_steps) * 100 if max_steps else 0
+                progress_label.config(text=f"Progress: Step {step}/{max_steps} ({percent:.1f}%)")
+                progress_var.set(step)
+            safe_after(update)
+
+        def on_log(msg, level):
+            def write():
+                tag = level if level in ("info", "warning", "error") else None
+                log_text.insert(tk.END, msg + "\n", tag)
+                log_text.see(tk.END)
+            safe_after(write)
+
+        def on_image(image, step):
+            from PIL import ImageTk
+
+            def update():
+                img_tk = ImageTk.PhotoImage(image)
+                preview_img_label.img_tk = img_tk
+                preview_img_label.config(image=img_tk)
+            safe_after(update)
+
+        def on_complete():
+            def update():
+                status_var.set("Training Complete.")
+                self.start_button.config(state=tk.NORMAL)
+                self._current_runner = None
+            safe_after(update)
+
+        def on_error(trace):
+            def update():
+                log_text.insert(tk.END, f"\nError during training:\n{trace}\n", "error")
+                log_text.see(tk.END)
+                status_var.set("Error")
+                self.start_button.config(state=tk.NORMAL)
+                self._current_runner = None
+            safe_after(update)
+
+        callbacks = {
+            "on_status": on_status,
+            "on_progress": on_progress,
+            "on_log": on_log,
+            "on_image": on_image,
+            "on_complete": on_complete,
+            "on_error": on_error,
+        }
+
+        def on_log_window_close():
+            if self._current_runner and self._current_runner.is_running():
+                if messagebox.askyesno("Stop Training?", "Training is still running. Stop it and close this window?"):
+                    self._current_runner.stop()
+                else:
+                    return
+            try:
+                log_window.destroy()
+            except Exception:
+                pass
+            self._current_log_window = None
+            self.start_button.config(state=tk.NORMAL)
+
+        log_window.protocol("WM_DELETE_WINDOW", on_log_window_close)
+
+        self._current_runner = TrainingRunner(TextualInversionTrainer, args, callbacks)
+        self._current_runner.run()
+
+    def reset_all(self):
+        self.dataset_folder_var.set("")
+        self.output_dir_var.set("output_embedding")
+        self.pretrained_model_var.set("runwayml/stable-diffusion-v1-5")
+        self.placeholder_token_var.set("")
+        self.initializer_token_var.set("")
+
+        self.learning_rate_var.set(5e-4)
+        self.train_batch_size_var.set(4)
+        self.max_train_steps_var.set(1000)
+        self.seed_var.set(42)
+        self.num_workers_var.set(2)
+
+        self.weight_decay_var.set(1e-2)
+        self.gradient_accumulation_steps_var.set(1)
+        self.max_grad_norm_var.set(1.0)
+
+        self.resolution_var.set(512)
+        self.center_crop_var.set(False)
+        self.disable_placeholder_injection_var.set(False)
+        self.caption_prefix_var.set("a photo of")
+
+        self.mixed_precision_var.set("fp16")
+
+        self.logging_steps_var.set(10)
+        self.save_steps_var.set(200)
+        self.preview_steps_var.set(100)
+
+        self.preview_prompt_var.set("")
+        self.preview_inference_steps_var.set(20)
+        self.preview_guidance_scale_var.set(7.5)
+
+        self.validation_samples_to_check_var.set(32)
+
+        self.enable_attention_slicing_var.set(True)
+        self.enable_vae_slicing_var.set(False)
+        self.enable_vae_tiling_var.set(False)
+        self.enable_xformers_var.set(False)
+
+    def on_main_window_close(self):
+        if self._current_runner and self._current_runner.is_running():
+            if not messagebox.askyesno("Exit", "Training is still running. Stop training and exit?"):
+                return
+            self._current_runner.stop()
+
+        if self._current_log_window:
+            try:
+                self._current_log_window.destroy()
+            except Exception:
+                pass
+
+        self.root.destroy()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = TextualInversionTrainingUI(root)
+    root.mainloop()
