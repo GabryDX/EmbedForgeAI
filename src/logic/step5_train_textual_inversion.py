@@ -318,7 +318,7 @@ class TextualInversionTrainer:
     def train(self, callbacks=None, should_stop=None):
         """
         Train the embedding. Optionally accepts:
-        - callbacks: dict with keys 'on_status', 'on_progress', 'on_log', 'on_image', 'on_complete', 'on_error'
+        - callbacks: dict with keys 'on_status', 'on_progress', 'on_log', 'on_loss', 'on_image', 'on_complete', 'on_error'
         - should_stop: callable returning True if training should stop (for UI/runner integration)
         """
         import traceback
@@ -342,6 +342,9 @@ class TextualInversionTrainer:
             global_step = 0
             accum_step = 0
             self.optimizer.zero_grad(set_to_none=True)
+
+            best_loss = float("inf")
+            early_stop_counter = 0
 
             progress_bar = tqdm(total=self.args.max_train_steps, desc="Training")
 
@@ -433,6 +436,27 @@ class TextualInversionTrainer:
                         progress_bar.update(1)
                         call_cb("on_progress", global_step, self.args.max_train_steps)
 
+                        actual_loss = loss.item() * self.args.gradient_accumulation_steps
+                        call_cb("on_loss", global_step, actual_loss)
+
+                        if self.args.early_stopping_patience > 0:
+                            if actual_loss < (best_loss - self.args.early_stopping_min_delta):
+                                best_loss = actual_loss
+                                early_stop_counter = 0
+                            else:
+                                early_stop_counter += 1
+
+                            if early_stop_counter >= self.args.early_stopping_patience:
+                                stop_msg = (
+                                    f"Early stopping triggered at step {global_step}. "
+                                    f"Best loss={best_loss:.6f}, current loss={actual_loss:.6f}"
+                                )
+                                call_cb("on_log", stop_msg, "warning")
+                                if "on_log" not in callbacks:
+                                    logging.warning(stop_msg)
+                                global_step = self.args.max_train_steps
+                                break
+
                         if global_step % self.args.logging_steps == 0:
                             msg = f"Step {global_step}: loss={(loss.item() * self.args.gradient_accumulation_steps):.6f}"
                             call_cb("on_log", msg, "info")
@@ -482,6 +506,8 @@ def main():
     parser.add_argument("--max_train_steps", type=int, default=1000)
     parser.add_argument("--gradient_accumulation_steps", type=int, default=1)
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
+    parser.add_argument("--early_stopping_patience", type=int, default=0)
+    parser.add_argument("--early_stopping_min_delta", type=float, default=0.0)
 
     parser.add_argument("--resolution", type=int, default=512)
     parser.add_argument("--center_crop", action="store_true")
