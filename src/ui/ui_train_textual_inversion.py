@@ -8,7 +8,7 @@ class TextualInversionTrainingUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Stable Diffusion Textual Inversion Training")
-        self.root.geometry("1400x1230")
+        self.root.geometry("1400x1320")
 
         self._current_runner = None
         self._current_log_window = None
@@ -28,6 +28,8 @@ class TextualInversionTrainingUI:
         self.learning_rate_var = tk.DoubleVar(value=5e-4)
         self.train_batch_size_var = tk.IntVar(value=4)
         self.max_train_steps_var = tk.IntVar(value=1000)
+        self.early_stopping_patience_var = tk.IntVar(value=0)
+        self.early_stopping_min_delta_var = tk.DoubleVar(value=0.0)
         self.seed_var = tk.IntVar(value=42)
         self.num_workers_var = tk.IntVar(value=2)
 
@@ -82,6 +84,8 @@ class TextualInversionTrainingUI:
 
             {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "browse": None, "help": "Batch size for training (default: 4)", "type": "combo", "values": [1, 2, 4, 8, 16]},
             {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "browse": None, "help": "Total training steps (default: 1000)", "type": "entry"},
+            {"label": "Early Stop Patience:", "var": self.early_stopping_patience_var, "width": 12, "browse": None, "help": "0 disables early stopping", "type": "entry"},
+            {"label": "Early Stop Min Delta:", "var": self.early_stopping_min_delta_var, "width": 12, "browse": None, "help": "Minimum loss improvement required", "type": "entry"},
             {"label": "Seed:", "var": self.seed_var, "width": 12, "browse": None, "help": "Random seed for reproducibility (default: 42)", "type": "entry"},
             {"label": "Num Workers:", "var": self.num_workers_var, "width": 12, "browse": None, "help": "Dataloader workers", "type": "entry"},
             {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "browse": None, "help": "Default: 1e-2", "type": "entry"},
@@ -140,7 +144,6 @@ class TextualInversionTrainingUI:
             row=model_btn_row, column=2, sticky=tk.W, pady=4
         )
 
-        checks_row = model_btn_row + 1
         checks_frame = ttk.LabelFrame(self.main_frame, text="Options", padding="10")
         checks_frame.grid(row=2, column=0, columnspan=4, sticky=(tk.W, tk.E), pady=5)
 
@@ -223,6 +226,8 @@ class TextualInversionTrainingUI:
             learning_rate=self.learning_rate_var.get(),
             train_batch_size=self.train_batch_size_var.get(),
             max_train_steps=self.max_train_steps_var.get(),
+            early_stopping_patience=self.early_stopping_patience_var.get(),
+            early_stopping_min_delta=self.early_stopping_min_delta_var.get(),
             seed=self.seed_var.get(),
             num_workers=self.num_workers_var.get(),
 
@@ -276,6 +281,13 @@ class TextualInversionTrainingUI:
             messagebox.showerror("Import Error", "Could not import TrainingRunner.")
             return
 
+        try:
+            from matplotlib.figure import Figure
+            from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        except ImportError:
+            messagebox.showerror("Missing Dependency", "matplotlib is required for real-time loss graph.")
+            return
+
         args = self._build_args()
 
         if not args.dataset_dir or not os.path.isdir(args.dataset_dir):
@@ -292,7 +304,7 @@ class TextualInversionTrainingUI:
 
         log_window = tk.Toplevel(self.root)
         log_window.title("Training Log")
-        log_window.geometry("900x700")
+        log_window.geometry("1000x900")
 
         main_vframe = ttk.Frame(log_window)
         main_vframe.pack(fill=tk.BOTH, expand=True)
@@ -315,6 +327,27 @@ class TextualInversionTrainingUI:
             length=400
         )
         progress_bar.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
+
+        # ----- Loss graph -----
+        graph_frame = ttk.LabelFrame(main_vframe, text="Real-Time Loss", padding=5)
+        graph_frame.pack(fill=tk.BOTH, expand=False, padx=10, pady=5)
+
+        fig = Figure(figsize=(8, 3), dpi=100)
+        ax = fig.add_subplot(111)
+        ax.set_title("Training Loss")
+        ax.set_xlabel("Step")
+        ax.set_ylabel("Loss")
+        ax.grid(True, alpha=0.3)
+
+        loss_steps = []
+        loss_values = []
+        (loss_line,) = ax.plot([], [], color="blue", linewidth=1.5)
+
+        canvas = FigureCanvasTkAgg(fig, master=graph_frame)
+        canvas_widget = canvas.get_tk_widget()
+        canvas_widget.pack(fill=tk.BOTH, expand=True)
+        canvas.draw()
+        # ----------------------
 
         log_text = ScrolledText(main_vframe, width=100, height=20, font=("Consolas", 10))
         log_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
@@ -358,6 +391,17 @@ class TextualInversionTrainingUI:
                 log_text.see(tk.END)
             safe_after(write)
 
+        def on_loss(step, loss):
+            def update():
+                loss_steps.append(step)
+                loss_values.append(loss)
+
+                loss_line.set_data(loss_steps, loss_values)
+                ax.relim()
+                ax.autoscale_view()
+                canvas.draw_idle()
+            safe_after(update)
+
         def on_image(image, step):
             from PIL import ImageTk
 
@@ -387,6 +431,7 @@ class TextualInversionTrainingUI:
             "on_status": on_status,
             "on_progress": on_progress,
             "on_log": on_log,
+            "on_loss": on_loss,
             "on_image": on_image,
             "on_complete": on_complete,
             "on_error": on_error,
@@ -420,6 +465,8 @@ class TextualInversionTrainingUI:
         self.learning_rate_var.set(5e-4)
         self.train_batch_size_var.set(4)
         self.max_train_steps_var.set(1000)
+        self.early_stopping_patience_var.set(0)
+        self.early_stopping_min_delta_var.set(0.0)
         self.seed_var.set(42)
         self.num_workers_var.set(2)
 
