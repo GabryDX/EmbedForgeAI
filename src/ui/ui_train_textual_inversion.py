@@ -70,117 +70,37 @@ class TextualInversionTrainingUI:
         self.enable_vae_tiling_var = tk.BooleanVar(value=False)
         self.enable_xformers_var = tk.BooleanVar(value=False)
 
-    def setup_ui(self):
-        self.main_frame = ttk.Frame(self.root, padding="10")
-        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+    def _add_field(self, parent, row, field):
+        label = field["label"]
+        var = field["var"]
+        width = field["width"]
+        browse_func = field.get("browse")
+        help_text = field.get("help", "")
+        field_type = field.get("type", "entry")
 
-        title_label = ttk.Label(
-            self.main_frame,
-            text="Textual Inversion Embedding Manager",
-            font=("Arial", 14, "bold")
-        )
-        title_label.grid(row=0, column=0, columnspan=4, pady=10)
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky=tk.W, padx=(0, 5), pady=2)
 
-        setup_frame = ttk.LabelFrame(self.main_frame, text="Training Setup", padding="10")
-        setup_frame.grid(row=1, column=0, columnspan=4, sticky=(tk.W, tk.E), pady=5)
+        if field_type == "combo":
+            widget = ttk.Combobox(
+                parent,
+                textvariable=var,
+                values=field["values"],
+                width=width,
+                state="readonly"
+            )
+        else:
+            widget = ttk.Entry(parent, textvariable=var, width=width)
 
-        fields = [
-            {"label": "Dataset Folder:", "var": self.dataset_folder_var, "width": 40, "browse": self.select_dataset_folder, "help": "Folder with images and optional .txt captions", "type": "entry"},
-            {"label": "Output Dir:", "var": self.output_dir_var, "width": 40, "browse": self.select_output_dir, "help": "Where to save outputs", "type": "entry"},
-            {"label": "Pretrained Model:", "var": self.pretrained_model_var, "width": 40, "browse": None, "help": "HuggingFace SD 1.5 model id or local path", "type": "entry"},
-            {"label": "Placeholder Token:", "var": self.placeholder_token_var, "width": 30, "browse": None, "help": "Token to train, e.g. <my_token>", "type": "entry"},
-            {"label": "Initializer Token:", "var": self.initializer_token_var, "width": 30, "browse": None, "help": "Existing token to initialize from, e.g. dog", "type": "entry"},
+        widget.grid(row=row, column=1, padx=(0, 5), pady=2, sticky=tk.W)
 
-            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "browse": None, "help": "Optimizer learning rate", "type": "entry"},
-            {"label": "LR Scheduler:", "var": self.lr_scheduler_var, "width": 24, "browse": None, "help": "Learning rate schedule", "type": "combo",
-             "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
-            {"label": "LR Warmup Steps:", "var": self.lr_warmup_steps_var, "width": 12, "browse": None, "help": "Warmup steps before main LR schedule", "type": "entry"},
-            {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "browse": None, "help": "Used by cosine_with_restarts", "type": "entry"},
+        if browse_func:
+            ttk.Button(parent, text="Browse", command=browse_func).grid(row=row, column=2, padx=(0, 5), pady=2)
 
-            {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "browse": None, "help": "Batch size for training", "type": "combo", "values": [1, 2, 4, 8, 16]},
-            {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "browse": None, "help": "If > 0, overrides epochs", "type": "entry"},
-            {"label": "Num Train Epochs:", "var": self.num_train_epochs_var, "width": 12, "browse": None, "help": "Used if max_train_steps <= 0", "type": "entry"},
-            {"label": "Repeats:", "var": self.repeats_var, "width": 12, "browse": None, "help": "Virtual dataset repetition count", "type": "entry"},
-
-            {"label": "Early Stop Patience:", "var": self.early_stopping_patience_var, "width": 12, "browse": None, "help": "0 disables early stopping", "type": "entry"},
-            {"label": "Early Stop Min Delta:", "var": self.early_stopping_min_delta_var, "width": 12, "browse": None, "help": "Minimum loss improvement required", "type": "entry"},
-            {"label": "Seed:", "var": self.seed_var, "width": 12, "browse": None, "help": "Random seed for reproducibility", "type": "entry"},
-            {"label": "Num Workers:", "var": self.num_workers_var, "width": 12, "browse": None, "help": "Dataloader workers", "type": "entry"},
-
-            {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "browse": None, "help": "AdamW weight decay", "type": "entry"},
-            {"label": "Adam Beta1:", "var": self.adam_beta1_var, "width": 12, "browse": None, "help": "AdamW beta1", "type": "entry"},
-            {"label": "Adam Beta2:", "var": self.adam_beta2_var, "width": 12, "browse": None, "help": "AdamW beta2", "type": "entry"},
-            {"label": "Adam Epsilon:", "var": self.adam_epsilon_var, "width": 12, "browse": None, "help": "AdamW epsilon", "type": "entry"},
-
-            {"label": "Grad Accumulation:", "var": self.gradient_accumulation_steps_var, "width": 12, "browse": None, "help": "Gradient accumulation steps", "type": "combo", "values": [1, 2, 4, 8, 16]},
-            {"label": "Max Grad Norm:", "var": self.max_grad_norm_var, "width": 12, "browse": None, "help": "Gradient clipping", "type": "entry"},
-
-            {"label": "Resolution:", "var": self.resolution_var, "width": 12, "browse": None, "help": "Training image resolution", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
-            {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "browse": None, "help": "Default prompt prefix", "type": "entry"},
-
-            {"label": "Mixed Precision:", "var": self.mixed_precision_var, "width": 12, "browse": None, "help": "Precision mode", "type": "combo", "values": ["no", "fp16", "bf16"]},
-
-            {"label": "Logging Steps:", "var": self.logging_steps_var, "width": 12, "browse": None, "help": "How often to log", "type": "entry"},
-            {"label": "Save Steps:", "var": self.save_steps_var, "width": 12, "browse": None, "help": "How often to save embeddings", "type": "entry"},
-            {"label": "Preview Steps:", "var": self.preview_steps_var, "width": 12, "browse": None, "help": "How often to generate preview", "type": "entry"},
-            {"label": "Preview Prompt:", "var": self.preview_prompt_var, "width": 40, "browse": None, "help": "Optional custom preview prompt", "type": "entry"},
-
-            {"label": "Preview Inference Steps:", "var": self.preview_inference_steps_var, "width": 12, "browse": None, "help": "Preview generation steps", "type": "combo", "values": [10, 20, 30, 50]},
-            {"label": "Preview Guidance Scale:", "var": self.preview_guidance_scale_var, "width": 12, "browse": None, "help": "Preview CFG scale", "type": "entry"},
-            {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "browse": None, "help": "Dataset token validation sample count", "type": "entry"},
-        ]
-
-        for i, field in enumerate(fields):
-            label = field["label"]
-            var = field["var"]
-            width = field["width"]
-            browse_func = field["browse"]
-            help_text = field["help"]
-            field_type = field.get("type", "entry")
-
-            ttk.Label(setup_frame, text=label).grid(row=i, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-
-            if field_type == "combo":
-                widget = ttk.Combobox(
-                    setup_frame,
-                    textvariable=var,
-                    values=field["values"],
-                    width=width,
-                    state="readonly"
-                )
-            else:
-                widget = ttk.Entry(setup_frame, textvariable=var, width=width)
-
-            widget.grid(row=i, column=1, padx=(0, 5), pady=2)
-
-            if browse_func:
-                ttk.Button(setup_frame, text="Browse", command=browse_func).grid(row=i, column=2, padx=(0, 5), pady=2)
-
-            ttk.Label(setup_frame, text=help_text).grid(row=i, column=3, sticky=tk.W, padx=(5, 0), pady=2)
-
-        model_btn_row = len(fields)
-        ttk.Button(setup_frame, text="Select Local\nModel Folder", command=self.select_pretrained_model_dir).grid(
-            row=model_btn_row, column=1, sticky=tk.W, pady=4
-        )
-        ttk.Button(setup_frame, text="Set Workers\nto CPU Cores", command=self.set_workers_to_cpu).grid(
-            row=model_btn_row, column=2, sticky=tk.W, pady=4
-        )
-
-        checks_frame = ttk.LabelFrame(self.main_frame, text="Options", padding="10")
-        checks_frame.grid(row=2, column=0, columnspan=4, sticky=(tk.W, tk.E), pady=5)
-
-        ttk.Checkbutton(checks_frame, text="Center Crop", variable=self.center_crop_var).grid(row=0, column=0, sticky=tk.W, padx=5)
-        ttk.Checkbutton(checks_frame, text="Disable Placeholder Injection", variable=self.disable_placeholder_injection_var).grid(row=0, column=1, sticky=tk.W, padx=5)
-        ttk.Checkbutton(checks_frame, text="Enable Attention Slicing", variable=self.enable_attention_slicing_var).grid(row=0, column=2, sticky=tk.W, padx=5)
-        ttk.Checkbutton(checks_frame, text="Enable VAE Slicing", variable=self.enable_vae_slicing_var).grid(row=1, column=0, sticky=tk.W, padx=5)
-        ttk.Checkbutton(checks_frame, text="Enable VAE Tiling", variable=self.enable_vae_tiling_var).grid(row=1, column=1, sticky=tk.W, padx=5)
-        ttk.Checkbutton(checks_frame, text="Enable xFormers", variable=self.enable_xformers_var).grid(row=1, column=2, sticky=tk.W, padx=5)
-
-        self._setup_bottom_controls()
+        ttk.Label(parent, text=help_text).grid(row=row, column=3, sticky=tk.W, padx=(5, 0), pady=2)
 
     def _setup_bottom_controls(self):
         button_frame = ttk.Frame(self.main_frame)
-        button_frame.grid(row=3, column=0, columnspan=4, pady=20)
+        button_frame.grid(row=self.button_frame_row, column=0, columnspan=2, pady=20)
 
         self.start_button = ttk.Button(button_frame, text="Start Training", command=self.run_all)
         self.start_button.pack(side=tk.LEFT, padx=5)
@@ -191,52 +111,6 @@ class TextualInversionTrainingUI:
         ttk.Button(button_frame, text="Reset", command=self.reset_all).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Exit", command=self.on_main_window_close).pack(side=tk.LEFT, padx=5)
-
-    def set_workers_to_cpu(self):
-        cpu_count = os.cpu_count() or 2
-        self.num_workers_var.set(cpu_count)
-
-    def select_output_dir(self):
-        folder_selected = filedialog.askdirectory(title="Select Output Directory")
-        if folder_selected:
-            self.output_dir_var.set(folder_selected)
-
-    def select_pretrained_model_dir(self):
-        folder_selected = filedialog.askdirectory(title="Select Local Pretrained Model Folder")
-        if folder_selected:
-            self.pretrained_model_var.set(folder_selected)
-
-    def select_dataset_folder(self):
-        folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
-        if folder_selected:
-            self.dataset_folder_var.set(folder_selected)
-
-    def show_help_window(self):
-        import tkinter.font as tkfont
-        try:
-            from .markdown_formatter import SimpleMarkdownText
-        except ImportError:
-            from markdown_formatter import SimpleMarkdownText
-
-        help_win = tk.Toplevel(self.root)
-        help_win.title("Help / FAQ")
-        help_win.geometry("900x1250")
-        help_win.resizable(True, True)
-
-        default_font = tkfont.nametofont("TkDefaultFont")
-        text = SimpleMarkdownText(help_win, wrap=tk.WORD, font=default_font)
-        text.pack(expand=True, fill=tk.BOTH, padx=10, pady=10)
-
-        md_path = os.path.join(os.path.dirname(__file__), "help_faq_train_textual_inversion.md")
-        try:
-            with open(md_path, "r", encoding="utf-8") as f:
-                help_content = f.read()
-        except Exception as e:
-            help_content = f"Help content could not be loaded.\n\nError: {e}"
-
-        text.insert_markdown(help_content)
-        text.config(state="disabled")
-        ttk.Button(help_win, text="Close", command=help_win.destroy).pack(pady=10)
 
     def _build_args(self):
         return SimpleNamespace(
@@ -297,6 +171,169 @@ class TextualInversionTrainingUI:
         else:
             self.start_button.config(state=tk.NORMAL)
 
+    def setup_ui(self):
+        self.main_frame = ttk.Frame(self.root, padding="10")
+        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        title_label = ttk.Label(
+            self.main_frame,
+            text="Textual Inversion Embedding Manager",
+            font=("Arial", 14, "bold")
+        )
+        title_label.grid(row=0, column=0, columnspan=2, pady=10)
+
+        # ---------- Section definitions ----------
+        paths_fields = [
+            {"label": "Dataset Folder:", "var": self.dataset_folder_var, "width": 40, "browse": self.select_dataset_folder, "help": "Folder with images and optional .txt captions"},
+            {"label": "Output Dir:", "var": self.output_dir_var, "width": 40, "browse": self.select_output_dir, "help": "Where to save outputs"},
+            {"label": "Pretrained Model:", "var": self.pretrained_model_var, "width": 40, "browse": None, "help": "HuggingFace SD 1.5 model id or local path"},
+            {"label": "Placeholder Token:", "var": self.placeholder_token_var, "width": 30, "browse": None, "help": "Token to train, e.g. <my_token>"},
+            {"label": "Initializer Token:", "var": self.initializer_token_var, "width": 30, "browse": None, "help": "Existing token to initialize from, e.g. dog"},
+        ]
+
+        training_fields = [
+            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "help": "Optimizer learning rate"},
+            {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "help": "Batch size for training", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "help": "If > 0, overrides epochs"},
+            {"label": "Num Train Epochs:", "var": self.num_train_epochs_var, "width": 12, "help": "Used if max_train_steps <= 0"},
+            {"label": "Repeats:", "var": self.repeats_var, "width": 12, "help": "Virtual dataset repetition count"},
+            {"label": "Seed:", "var": self.seed_var, "width": 12, "help": "Random seed for reproducibility"},
+            {"label": "Num Workers:", "var": self.num_workers_var, "width": 12, "help": "Dataloader workers"},
+        ]
+
+        optimizer_fields = [
+            {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "help": "AdamW weight decay"},
+            {"label": "Adam Beta1:", "var": self.adam_beta1_var, "width": 12, "help": "AdamW beta1"},
+            {"label": "Adam Beta2:", "var": self.adam_beta2_var, "width": 12, "help": "AdamW beta2"},
+            {"label": "Adam Epsilon:", "var": self.adam_epsilon_var, "width": 12, "help": "AdamW epsilon"},
+            {"label": "Grad Accumulation:", "var": self.gradient_accumulation_steps_var, "width": 12, "help": "Gradient accumulation steps", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Grad Norm:", "var": self.max_grad_norm_var, "width": 12, "help": "Gradient clipping"},
+        ]
+
+        dataset_fields = [
+            {"label": "Resolution:", "var": self.resolution_var, "width": 12, "help": "Training image resolution", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
+            {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "help": "Default prompt prefix"},
+            {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "help": "Dataset token validation sample count"},
+        ]
+
+        scheduler_fields = [
+            {"label": "LR Scheduler:", "var": self.lr_scheduler_var, "width": 24, "help": "Learning rate schedule", "type": "combo",
+            "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
+            {"label": "LR Warmup Steps:", "var": self.lr_warmup_steps_var, "width": 12, "help": "Warmup steps before main LR schedule"},
+            {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "help": "Used by cosine_with_restarts"},
+        ]
+
+        precision_fields = [
+            {"label": "Mixed Precision:", "var": self.mixed_precision_var, "width": 12, "help": "Precision mode", "type": "combo", "values": ["no", "fp16", "bf16"]},
+        ]
+
+        logging_fields = [
+            {"label": "Logging Steps:", "var": self.logging_steps_var, "width": 12, "help": "How often to log"},
+            {"label": "Save Steps:", "var": self.save_steps_var, "width": 12, "help": "How often to save embeddings"},
+            {"label": "Preview Steps:", "var": self.preview_steps_var, "width": 12, "help": "How often to generate preview"},
+            {"label": "Preview Prompt:", "var": self.preview_prompt_var, "width": 40, "help": "Optional custom preview prompt"},
+            {"label": "Preview Inference Steps:", "var": self.preview_inference_steps_var, "width": 12, "help": "Preview generation steps", "type": "combo", "values": [10, 20, 30, 50]},
+            {"label": "Preview Guidance Scale:", "var": self.preview_guidance_scale_var, "width": 12, "help": "Preview CFG scale"},
+        ]
+
+        early_stop_fields = [
+            {"label": "Early Stop Patience:", "var": self.early_stopping_patience_var, "width": 12, "help": "0 disables early stopping"},
+            {"label": "Early Stop Min Delta:", "var": self.early_stopping_min_delta_var, "width": 12, "help": "Minimum loss improvement required"},
+        ]
+
+        sections = [
+            ("Paths / Model", paths_fields),
+            ("Training Core", training_fields),
+            ("Optimizer", optimizer_fields),
+            ("Image / Dataset Processing", dataset_fields),
+            ("LR Scheduler", scheduler_fields),
+            ("Precision", precision_fields),
+            ("Logging / Saving / Preview", logging_fields),
+            ("Early Stopping", early_stop_fields),
+        ]
+
+        row_index = 1
+        for section_title, section_fields in sections:
+            frame = ttk.LabelFrame(self.main_frame, text=section_title, padding="10")
+            frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+            for i, field in enumerate(section_fields):
+                self._add_field(frame, i, field)
+
+            row_index += 1
+
+        # extra buttons
+        tools_frame = ttk.LabelFrame(self.main_frame, text="Utilities", padding="10")
+        tools_frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+        ttk.Button(tools_frame, text="Select Local Model Folder", command=self.select_pretrained_model_dir).grid(
+            row=0, column=0, sticky=tk.W, pady=4, padx=5
+        )
+        ttk.Button(tools_frame, text="Set Workers to CPU Cores", command=self.set_workers_to_cpu).grid(
+            row=0, column=1, sticky=tk.W, pady=4, padx=5
+        )
+
+        row_index += 1
+
+        checks_frame = ttk.LabelFrame(self.main_frame, text="Options", padding="10")
+        checks_frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+        ttk.Checkbutton(checks_frame, text="Center Crop", variable=self.center_crop_var).grid(row=0, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Disable Placeholder Injection", variable=self.disable_placeholder_injection_var).grid(row=0, column=1, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable Attention Slicing", variable=self.enable_attention_slicing_var).grid(row=0, column=2, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable VAE Slicing", variable=self.enable_vae_slicing_var).grid(row=1, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable VAE Tiling", variable=self.enable_vae_tiling_var).grid(row=1, column=1, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Enable xFormers", variable=self.enable_xformers_var).grid(row=1, column=2, sticky=tk.W, padx=5)
+
+        row_index += 1
+        self.button_frame_row = row_index
+        self._setup_bottom_controls()
+
+    def set_workers_to_cpu(self):
+        cpu_count = os.cpu_count() or 2
+        self.num_workers_var.set(cpu_count)
+
+    def select_output_dir(self):
+        folder_selected = filedialog.askdirectory(title="Select Output Directory")
+        if folder_selected:
+            self.output_dir_var.set(folder_selected)
+
+    def select_pretrained_model_dir(self):
+        folder_selected = filedialog.askdirectory(title="Select Local Pretrained Model Folder")
+        if folder_selected:
+            self.pretrained_model_var.set(folder_selected)
+
+    def select_dataset_folder(self):
+        folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
+        if folder_selected:
+            self.dataset_folder_var.set(folder_selected)
+
+    def show_help_window(self):
+        import tkinter.font as tkfont
+        try:
+            from .markdown_formatter import SimpleMarkdownText
+        except ImportError:
+            from markdown_formatter import SimpleMarkdownText
+
+        help_win = tk.Toplevel(self.root)
+        help_win.title("Help / FAQ")
+        help_win.geometry("900x1250")
+        help_win.resizable(True, True)
+
+        default_font = tkfont.nametofont("TkDefaultFont")
+        text = SimpleMarkdownText(help_win, wrap=tk.WORD, font=default_font)
+        text.pack(expand=True, fill=tk.BOTH, padx=10, pady=10)
+
+        md_path = os.path.join(os.path.dirname(__file__), "help_faq_train_textual_inversion.md")
+        try:
+            with open(md_path, "r", encoding="utf-8") as f:
+                help_content = f.read()
+        except Exception as e:
+            help_content = f"Help content could not be loaded.\n\nError: {e}"
+
+        text.insert_markdown(help_content)
+        text.config(state="disabled")
+        ttk.Button(help_win, text="Close", command=help_win.destroy).pack(pady=10)
 
     def stop_training(self):
         if self._current_runner and self._current_runner.is_running():
