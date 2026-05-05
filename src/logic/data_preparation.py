@@ -11,7 +11,18 @@ class DataPreparationPipeline:
         3. Normalization
         4. Caption generation
     """
-    def __init__(self, step2_variant: str = "simple", step2_crop_type: str = "square", step2_model_body: str = 'yolov8n', step2_model_face: str = 'dlib', step3_size: int = 512, step4_mode: str = "concise", step4_model: str = "blip-base"):
+
+    def __init__(
+        self,
+        step2_variant: str = "simple",
+        step2_crop_type: str = "square",
+        step2_model_body: str = "yolov8n",
+        step2_model_face: str = "dlib",
+        step3_size: int = 512,
+        step4_mode: str = "concise",
+        step4_model: str = "blip-base",
+        step4_max_image_size: int = 1024,
+    ):
         # Import step scripts
         from src.logic import (
             step1_square_padding,
@@ -26,7 +37,10 @@ class DataPreparationPipeline:
             step2_kwargs = {}
         elif step2_variant == "yolo":
             from src.logic import step2_identification_yolo as step2_script
-            step2_cropper = step2_script.YoloFaceBodyCropper(model_body=step2_model_body, model_face=step2_model_face)
+            step2_cropper = step2_script.YoloFaceBodyCropper(
+                model_body=step2_model_body,
+                model_face=step2_model_face
+            )
             step2_kwargs = {"crop_type": step2_crop_type}
         else:
             raise ValueError(f"Unknown step2_variant: {step2_variant}")
@@ -35,16 +49,27 @@ class DataPreparationPipeline:
             (1, "Square Padding", step1_square_padding.ImagePadder().pad_images_to_square, {}),
             (2, "Body/Face Cropping", step2_cropper.process_images, step2_kwargs),
             (3, "Normalization", step3_normalize.ImageNormalizer(size=step3_size).process_images, {}),
-            (4, "Caption Generation", step4_create_captions.generate_captions, {"mode": step4_mode, "model_name": step4_model}),
+            (
+                4,
+                "Caption Generation",
+                step4_create_captions.generate_captions,
+                {
+                    "mode": step4_mode,
+                    "model_name": step4_model,
+                    "max_image_size": step4_max_image_size,
+                },
+            ),
         ]
 
     def run(self, input_path: str, output_path: str, steps_to_run: list[int] = None):
         """
         Run specified steps in order.
+
         Args:
             input_path: Path to input images folder.
             output_path: Path to save processed images.
-            steps_to_run: List of step numbers to execute (e.g., [1, 2, 4]). If None, runs all steps.
+            steps_to_run: List of step numbers to execute (e.g., [1, 2, 4]).
+                          If None, runs all steps.
         """
         images = read_images_from_folder(folder=input_path)
         tmp_images = images
@@ -55,7 +80,9 @@ class DataPreparationPipeline:
         for step_num, step_name, step_func, step_kwargs in self.steps:
             if step_num not in steps_to_run:
                 continue
+
             print(f"Executing step {step_num}: {step_name}...")
+
             # Step 4 (captioning) expects folder path, not image list
             if step_num == 4:
                 # Save intermediate images before captioning
@@ -76,6 +103,7 @@ class DataPreparationPipeline:
     def run_range(self, input_path: str, output_path: str, start: int, end: int):
         """
         Run steps from start to end (inclusive).
+
         Args:
             input_path: Path to input images folder.
             output_path: Path to save processed images.

@@ -163,46 +163,83 @@ class TextualInversionDataPreparationUI:
         self.caption_enabled_var = tk.BooleanVar(value=True)
         step5_frame = ttk.LabelFrame(self.main_frame, text="Step 5: Caption Generation", padding="10")
         step5_frame.grid(row=5, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
         cb = ttk.Checkbutton(
             step5_frame,
             text="Enable Caption Generation",
             variable=self.caption_enabled_var
         )
         cb.grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
+
         self.status_step_5 = ttk.Label(step5_frame)
         self.status_step_5.grid(row=0, column=2, sticky=tk.E, padx=10)
+
         self.caption_mode_label = ttk.Label(step5_frame, text="Mode:")
         self.caption_mode_label.grid(row=1, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
         self.caption_mode_var = tk.StringVar(value="concise")
-        self.caption_mode_menu = ttk.Combobox(step5_frame, textvariable=self.caption_mode_var, state="readonly", values=["concise", "descriptive"])
+        self.caption_mode_menu = ttk.Combobox(
+            step5_frame,
+            textvariable=self.caption_mode_var,
+            state="readonly",
+            values=["concise", "descriptive"]
+        )
         self.caption_mode_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
+
         self.caption_model_label = ttk.Label(step5_frame, text="Model:")
         self.caption_model_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
         self.caption_model_var = tk.StringVar(value="blip-base")
-        self.caption_model_menu = ttk.Combobox(step5_frame, textvariable=self.caption_model_var, state="readonly",
+        self.caption_model_menu = ttk.Combobox(
+            step5_frame,
+            textvariable=self.caption_model_var,
+            state="readonly",
             values=[
                 "blip-base",
                 "blip-large",
                 "blip2-flan-t5-xl",
                 "blip2-opt-2.7b",
                 "blip2-opt-6.7b",
-            ])
+            ]
+        )
         self.caption_model_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+
+        self.caption_max_image_size_label = ttk.Label(step5_frame, text="Max Image Size (VRAM control):")
+        self.caption_max_image_size_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
+        self.caption_max_image_size_var = tk.StringVar(value="1024")
+        self.caption_max_image_size_menu = ttk.Combobox(
+            step5_frame,
+            textvariable=self.caption_max_image_size_var,
+            state="readonly",
+            values=["512", "768", "1024", "1280", "1536", "2048"]
+        )
+        self.caption_max_image_size_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
+
         # Only last column stretches, so others stay left-aligned
         step5_frame.grid_columnconfigure(1, weight=1)
+
         def update_status_5(*_):
             enabled = self.caption_enabled_var.get()
-            self.status_step_5.config(text="✓ Enabled" if enabled else "⏸ Disabled", foreground="green" if enabled else "gray")
+            self.status_step_5.config(
+                text="✓ Enabled" if enabled else "⏸ Disabled",
+                foreground="green" if enabled else "gray"
+            )
             if enabled:
                 self.caption_mode_label.grid()
                 self.caption_mode_menu.grid()
                 self.caption_model_label.grid()
                 self.caption_model_menu.grid()
+                self.caption_max_image_size_label.grid()
+                self.caption_max_image_size_menu.grid()
             else:
                 self.caption_mode_label.grid_remove()
                 self.caption_mode_menu.grid_remove()
                 self.caption_model_label.grid_remove()
                 self.caption_model_menu.grid_remove()
+                self.caption_max_image_size_label.grid_remove()
+                self.caption_max_image_size_menu.grid_remove()
+
         self.caption_enabled_var.trace_add('write', lambda *_: update_status_5())
         update_status_5()
 
@@ -263,6 +300,7 @@ class TextualInversionDataPreparationUI:
                 step3_size = int(self.normalization_size_var.get()) if self.normalization_enabled_var.get() else 512
                 step4_mode = self.caption_mode_var.get() if self.caption_enabled_var.get() else "concise"
                 step4_model = self.caption_model_var.get() if self.caption_enabled_var.get() else "blip-base"
+                step4_max_image_size = int(self.caption_max_image_size_var.get()) if self.caption_enabled_var.get() else 1024
 
                 processor = DataPreparationPipeline(
                     step2_variant=step1_variant,
@@ -271,8 +309,10 @@ class TextualInversionDataPreparationUI:
                     step2_model_face=step2_model_face,
                     step3_size=step3_size,
                     step4_mode=step4_mode,
-                    step4_model=step4_model
+                    step4_model=step4_model,
+                    step4_max_image_size=step4_max_image_size
                 )
+
                 # Dynamically select steps based on enabled UI variables
                 steps_to_run = []
                 if self.square_padding_var.get():
@@ -320,6 +360,7 @@ class TextualInversionDataPreparationUI:
         self.normalization_size_var.set("512")
         self.caption_mode_var.set("concise")
         self.caption_model_var.set("blip-base")
+        self.caption_max_image_size_var.set("1024")
 
         # Reset dataset folder selection and entry
         self.dataset_folder = None
