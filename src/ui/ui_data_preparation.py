@@ -183,9 +183,9 @@ class TextualInversionDataPreparationUI:
             values=[
                 "blip-base",
                 "blip-large",
-                "blip2-opt-1.3b",
                 "blip2-flan-t5-xl",
                 "blip2-opt-2.7b",
+                "blip2-opt-6.7b",
             ])
         self.caption_model_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
         # Only last column stretches, so others stay left-aligned

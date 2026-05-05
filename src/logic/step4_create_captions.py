@@ -20,7 +20,7 @@ def generate_captions(image_folder: str, mode: str, model_name: str) -> None:
         image_folder (str): Path to the folder containing images.
         mode (str): Captioning style, either 'concise' or 'descriptive'.
         model_name (str): Model to use for captioning. Supported values:
-            'blip-base', 'blip-large', 'blip2-opt-1.3b', 'blip2-flan-t5-xl', 'blip2-opt-2.7b'.
+            'blip-base', 'blip-large', 'blip2-flan-t5-xl', 'blip2-opt-2.7b', 'blip2-opt-6.7b'.
 
     Raises:
         ValueError: If an unsupported model_name is provided.
@@ -31,14 +31,14 @@ def generate_captions(image_folder: str, mode: str, model_name: str) -> None:
     model_map = {
         "blip-base": (BlipProcessor, BlipForConditionalGeneration, "Salesforce/blip-image-captioning-base", False),
         "blip-large": (BlipProcessor, BlipForConditionalGeneration, "Salesforce/blip-image-captioning-large", False),
-        "blip2-opt-1.3b": (Blip2Processor, Blip2ForConditionalGeneration, "Salesforce/blip2-opt-1.3b", True),
         "blip2-flan-t5-xl": (Blip2Processor, Blip2ForConditionalGeneration, "Salesforce/blip2-flan-t5-xl", True),
         "blip2-opt-2.7b": (Blip2Processor, Blip2ForConditionalGeneration, "Salesforce/blip2-opt-2.7b", True),
+        "blip2-opt-6.7b": (Blip2Processor, Blip2ForConditionalGeneration, "Salesforce/blip2-opt-6.7b", True),
     }
 
     if model_name not in model_map:
         raise ValueError(
-            "Unsupported model. Choose from 'blip-base', 'blip-large', 'blip2-opt-1.3b', 'blip2-flan-t5-xl', or 'blip2-opt-2.7b'.")
+            "Unsupported model. Choose from 'blip-base', 'blip-large', 'blip2-flan-t5-xl', 'blip2-opt-2.7b' or blip2-opt-6.7b.")
 
     ProcessorCls, ModelCls, pretrained_name, use_blip2 = model_map[model_name]
     processor = ProcessorCls.from_pretrained(pretrained_name, cache_dir=model_dir)
@@ -104,9 +104,9 @@ if __name__ == "__main__":
         choices=[
             "blip-base",
             "blip-large",
-            "blip2-opt-1.3b",
             "blip2-flan-t5-xl",
             "blip2-opt-2.7b",
+            "blip2-opt-6.7b",
         ],
         default="blip-base",
         help="Model to use: 'blip-base' (default, fast) or 'blip2-opt-2.7b' (large, high quality)"
