@@ -9,10 +9,14 @@ class TextualInversionTrainingUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Stable Diffusion Textual Inversion Training")
-        self.root.geometry("1400x1620")
+        self.root.geometry("1300x900")
 
         self._current_runner = None
         self._current_log_window = None
+
+        self.canvas = None
+        self.v_scrollbar = None
+        self._canvas_window = None
 
         self._init_vars()
         self.setup_ui()
@@ -274,8 +278,51 @@ class TextualInversionTrainingUI:
             messagebox.showerror("Apply Error", f"Could not apply settings.\n\nError: {e}")
 
     def setup_ui(self):
-        self.main_frame = ttk.Frame(self.root, padding="10")
-        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        self.root.rowconfigure(0, weight=1)
+        self.root.columnconfigure(0, weight=1)
+
+        container = ttk.Frame(self.root)
+        container.grid(row=0, column=0, sticky="nsew")
+
+        self.canvas = tk.Canvas(container, borderwidth=0, highlightthickness=0)
+        self.v_scrollbar = ttk.Scrollbar(container, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=self.v_scrollbar.set)
+
+        self.v_scrollbar.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+
+        self.main_frame = ttk.Frame(self.canvas, padding="10")
+        self._canvas_window = self.canvas.create_window((0, 0), window=self.main_frame, anchor="nw")
+
+        def on_frame_configure(event=None):
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+        def on_canvas_configure(event):
+            self.canvas.itemconfigure(self._canvas_window, width=event.width)
+
+        def _on_mousewheel(event):
+            if event.delta:
+                self.canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            else:
+                if event.num == 4:
+                    self.canvas.yview_scroll(-1, "units")
+                elif event.num == 5:
+                    self.canvas.yview_scroll(1, "units")
+
+        def _bind_mousewheel(_event):
+            self.canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            self.canvas.bind_all("<Button-4>", _on_mousewheel)
+            self.canvas.bind_all("<Button-5>", _on_mousewheel)
+
+        def _unbind_mousewheel(_event):
+            self.canvas.unbind_all("<MouseWheel>")
+            self.canvas.unbind_all("<Button-4>")
+            self.canvas.unbind_all("<Button-5>")
+
+        self.main_frame.bind("<Configure>", on_frame_configure)
+        self.canvas.bind("<Configure>", on_canvas_configure)
+        self.canvas.bind("<Enter>", _bind_mousewheel)
+        self.canvas.bind("<Leave>", _unbind_mousewheel)
 
         title_label = ttk.Label(
             self.main_frame,
@@ -320,7 +367,7 @@ class TextualInversionTrainingUI:
 
         scheduler_fields = [
             {"label": "LR Scheduler:", "var": self.lr_scheduler_var, "width": 24, "help": "Learning rate schedule", "type": "combo",
-            "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
+             "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
             {"label": "LR Warmup Steps:", "var": self.lr_warmup_steps_var, "width": 12, "help": "Warmup steps before main LR schedule"},
             {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "help": "Used by cosine_with_restarts"},
         ]
@@ -709,6 +756,13 @@ class TextualInversionTrainingUI:
                 self._current_log_window.destroy()
             except Exception:
                 pass
+
+        try:
+            self.root.unbind_all("<MouseWheel>")
+            self.root.unbind_all("<Button-4>")
+            self.root.unbind_all("<Button-5>")
+        except Exception:
+            pass
 
         self.root.destroy()
 
