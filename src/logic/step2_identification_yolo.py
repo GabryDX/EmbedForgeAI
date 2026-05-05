@@ -3,16 +3,35 @@ import numpy as np
 from PIL import Image
 import dlib
 import os
-from typing import Optional, Tuple, List, Any, Union
+from typing import Optional, Tuple, List
 from ultralytics import YOLO
 from .image_utils import is_image_file, read_images_from_folder, save_images_to_folder, square_crop, square_crop_max_space
 
 
 class YoloFaceBodyCropper:
-    def __init__(self, model_body: str = 'yolov8n', model_face: str = 'dlib'):
+    def __init__(
+        self,
+        model_body: str = 'yolov8n',
+        model_face: str = 'dlib',
+        detection_target: str = 'body_or_face'
+    ):
         self.model_body = model_body
         self.model_face = model_face.lower()
-        self.person_model = YOLO(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'models', 'step2', f'{self.model_body}.pt'))
+        self.detection_target = detection_target.lower()
+
+        if self.detection_target not in ['body_or_face', 'face_only']:
+            raise ValueError("detection_target must be 'body_or_face' or 'face_only'")
+
+        # Only load person model if body detection is enabled
+        self.person_model = None
+        if self.detection_target == 'body_or_face':
+            self.person_model = YOLO(
+                os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+                    'models', 'step2', f'{self.model_body}.pt'
+                )
+            )
+
         if self.model_face == 'dlib':
             self.face_detector_type = 'dlib'
             self.face_detector = dlib.get_frontal_face_detector()
@@ -24,10 +43,18 @@ class YoloFaceBodyCropper:
             self.face_model = None
         else:
             self.face_detector_type = 'yolo'
-            self.face_model = YOLO(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'models', 'step2', f'{self.model_face}.pt'))
+            self.face_model = YOLO(
+                os.path.join(
+                    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+                    'models', 'step2', f'{self.model_face}.pt'
+                )
+            )
             self.face_detector = None
 
     def detect_person(self, pil_image: Image.Image) -> Optional[Tuple[int, int, int, int]]:
+        if self.person_model is None:
+            return None
+
         image = np.array(pil_image.convert('RGB'))
         results = self.person_model.predict(image, conf=0.4)
         for r in results:
@@ -67,28 +94,37 @@ class YoloFaceBodyCropper:
                 return x1, y1, w, h
         return None
 
+    def detect_face(self, pil_image: Image.Image) -> Optional[Tuple[int, int, int, int]]:
+        if self.face_detector_type == 'dlib':
+            return self.detect_face_dlib(pil_image)
+        elif self.face_detector_type == 'mtcnn':
+            return self.detect_face_mtcnn(pil_image)
+        elif self.face_detector_type == 'yolo':
+            return self.detect_face_yolo(pil_image)
+        else:
+            print(f"Unknown face detector type: {self.face_detector_type}")
+            return None
+
     def process_pil_image(self, pil_image: Image.Image, basename: str, crop_type: str = 'both') -> List[Tuple[str, Image.Image]]:
         name, ext = os.path.splitext(basename)
-        detection = self.detect_person(pil_image)
-        if detection:
-            print(f"Person detected in {basename}")
-            x, y, w, h = detection
-        else:
-            if self.face_detector_type == 'dlib':
-                detection = self.detect_face_dlib(pil_image)
-            elif self.face_detector_type == 'mtcnn':
-                detection = self.detect_face_mtcnn(pil_image)
-            elif self.face_detector_type == 'yolo':
-                detection = self.detect_face_yolo(pil_image)
-            else:
-                print(f"Unknown face detector type: {self.face_detector_type}")
-                return []
+        detection = None
+
+        if self.detection_target == 'body_or_face':
+            detection = self.detect_person(pil_image)
+            if detection:
+                print(f"Person detected in {basename}")
+
+        if detection is None:
+            detection = self.detect_face(pil_image)
             if detection:
                 print(f"Face detected in {basename}")
-                x, y, w, h = detection
-            else:
-                print(f"No person or face detected in {basename}. Skipping.")
-                return []
+
+        if detection is None:
+            print(f"No valid detection in {basename}. Skipping.")
+            return []
+
+        x, y, w, h = detection
+
         crops: List[Tuple[str, Image.Image]] = []
         if crop_type in ['square', 'both']:
             crops.append((f"{name}_square_crop{ext}", square_crop(pil_image, x, y, w, h)))
@@ -130,6 +166,7 @@ class YoloFaceBodyCropper:
                 output_folder = os.path.abspath(input_path) + "_crops"
             else:
                 output_folder = os.path.dirname(os.path.abspath(input_path)) + "_crops"
+
         save_images_to_folder(results, output_folder)
 
 
@@ -138,21 +175,33 @@ def main_pil(
     crop_type: str = 'both',
     model_body: str = 'yolov8n',
     model_face: str = 'dlib',
-    output_folder: Optional[str] = None
+    output_folder: Optional[str] = None,
+    detection_target: str = 'body_or_face'
 ) -> None:
-    cropper = YoloFaceBodyCropper(model_body=model_body, model_face=model_face)
+    cropper = YoloFaceBodyCropper(
+        model_body=model_body,
+        model_face=model_face,
+        detection_target=detection_target
+    )
     cropper.process(input_path, crop_type=crop_type, output_folder=output_folder)
 
 
 if __name__ == '__main__':
     import argparse
-    parser = argparse.ArgumentParser(description="Square crop faces or bodies in images (YOLO & Dlib/MTCNN/YOLO-face) using PIL and image_utils.")
+    parser = argparse.ArgumentParser(
+        description="Square crop faces or bodies in images (YOLO & Dlib/MTCNN/YOLO-face) using PIL and image_utils."
+    )
     parser.add_argument('input', help="Input image file or folder")
     parser.add_argument('--crop-type', choices=['square', 'maxspace', 'both'], default='both',
                         help="Choose crop type: 'square', 'maxspace', or 'both' (default: both)")
-    parser.add_argument('--model-body', default='yolov8n', help="YOLO model variant for body detection (default: yolov8n)")
-    parser.add_argument('--model-face', default='dlib', help="Face detection model: 'dlib', 'mtcnn', or a YOLO model name (e.g., yolov8n-face)")
-    parser.add_argument('--output-folder', default=None, help="Output folder for cropped images (default: input_crops)")
+    parser.add_argument('--model-body', default='yolov8n',
+                        help="YOLO model variant for body detection (default: yolov8n)")
+    parser.add_argument('--model-face', default='dlib',
+                        help="Face detection model: 'dlib', 'mtcnn', or a YOLO model name (e.g., yolov8n-face)")
+    parser.add_argument('--detection-target', choices=['body_or_face', 'face_only'], default='body_or_face',
+                        help="Detection mode: 'body_or_face' to try body first then face, or 'face_only' to ignore body detection")
+    parser.add_argument('--output-folder', default=None,
+                        help="Output folder for cropped images (default: input_crops)")
     args = parser.parse_args()
 
     main_pil(
@@ -160,5 +209,6 @@ if __name__ == '__main__':
         crop_type=args.crop_type,
         model_body=args.model_body,
         model_face=args.model_face,
-        output_folder=args.output_folder
+        output_folder=args.output_folder,
+        detection_target=args.detection_target
     )
