@@ -6,55 +6,93 @@ from .image_utils import read_images_from_folder, save_images_to_folder, square_
 
 
 class BodyFaceCropper:
-    def __init__(self, crop_type: str = 'both'):
+    def __init__(self, crop_type: str = 'both', detection_target: str = 'body_or_face'):
         """
         Initialize the BodyFaceCropper.
+
         Args:
             crop_type (str): Type of crop to perform. Options are 'square', 'maxspace', or 'both'.
+            detection_target (str): Detection mode. Options:
+                - 'body_or_face': try body first, then face
+                - 'face_only': skip body detection and detect face only
         """
         self.crop_type = crop_type
+        self.detection_target = detection_target.lower()
+
+        if self.detection_target not in ('body_or_face', 'face_only'):
+            raise ValueError("detection_target must be 'body_or_face' or 'face_only'")
 
     @staticmethod
-    def detect_body_face(image: Image.Image) -> Optional[Tuple[int, int, int, int, str]]:
+    def detect_body_face(
+        image: Image.Image,
+        detection_target: str = 'body_or_face'
+    ) -> Optional[Tuple[int, int, int, int, str]]:
         """
         Detect a body or face in a PIL image using OpenCV Haar cascades.
+
         Args:
             image (Image.Image): Input image.
+            detection_target (str): Detection mode:
+                - 'body_or_face': try body first, then face
+                - 'face_only': detect face only
+
         Returns:
-            Optional[Tuple[int, int, int, int, str]]: (x, y, w, h, type) if detected, where type is 'body' or 'face'; otherwise None.
+            Optional[Tuple[int, int, int, int, str]]:
+                (x, y, w, h, type) if detected, where type is 'body' or 'face'; otherwise None.
         """
         image_cv = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(image_cv, cv2.COLOR_BGR2GRAY)
-        body_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_fullbody.xml')
-        face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-        bodies = body_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=3)
+
+        face_cascade = cv2.CascadeClassifier(
+            cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+        )
+
+        # Only try body detection if mode is 'body_or_face'
+        if detection_target == 'body_or_face':
+            body_cascade = cv2.CascadeClassifier(
+                cv2.data.haarcascades + 'haarcascade_fullbody.xml'
+            )
+            bodies = body_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=3)
+            if len(bodies) > 0:
+                x, y, w, h = bodies[0]
+                return x, y, w, h, "body"
+
+        # Run face detection in both modes
         faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5)
-        if len(bodies) > 0:
-            x, y, w, h = bodies[0]
-            return x, y, w, h, "body"
-        elif len(faces) > 0:
+        if len(faces) > 0:
             x, y, w, h = faces[0]
             return x, y, w, h, "face"
-        else:
-            return None
+
+        return None
 
     def process_pil_image(self, img: Image.Image, fname: str) -> List[Tuple[str, Image.Image]]:
         """
-        Detect a body or face in the image, crop according to the selected crop_type, and return a list of (filename, PIL.Image) tuples for saving.
+        Detect a body or face in the image, crop according to the selected crop_type,
+        and return a list of (filename, PIL.Image) tuples for saving.
+
         Args:
             img (Image.Image): Input image.
             fname (str): Original filename (used for output naming).
+
         Returns:
-            List[Tuple[str, Image.Image]]: List of (output filename, cropped image) tuples. Empty if nothing detected.
+            List[Tuple[str, Image.Image]]: List of (output filename, cropped image) tuples.
+                Empty if nothing detected.
         """
-        det = self.detect_body_face(img)
+        det = self.detect_body_face(img, detection_target=self.detection_target)
+
         name, ext = fname.rsplit('.', 1)
         ext = '.' + ext
+
         if det is None:
-            print(f"No body or face detected in {fname}. Skipping.")
+            if self.detection_target == 'face_only':
+                print(f"No face detected in {fname}. Skipping.")
+            else:
+                print(f"No body or face detected in {fname}. Skipping.")
             return []
+
         x, y, w, h, det_type = det
         print(f"{det_type.capitalize()} detected in {fname}")
+
         crops = []
         if self.crop_type in ('square', 'both'):
             crop = square_crop(img, x, y, w, h)
@@ -67,10 +105,13 @@ class BodyFaceCropper:
     def process_images(self, images: List[Tuple[str, Image.Image]]) -> List[Tuple[str, Image.Image]]:
         """
         Process a list of images, detecting and cropping bodies/faces as configured.
+
         Args:
             images (List[Tuple[str, Image.Image]]): List of (filename, PIL.Image) tuples.
+
         Returns:
-            List[Tuple[str, Image.Image]]: List of (output filename, cropped image) tuples for all processed images.
+            List[Tuple[str, Image.Image]]: List of (output filename, cropped image) tuples
+                for all processed images.
         """
         out_images = []
         for fname, img in images:
@@ -80,12 +121,15 @@ class BodyFaceCropper:
     def run(self, input_path: str) -> None:
         """
         Main entry point: loads images from a file or folder, processes them, and saves the cropped outputs.
+
         Args:
             input_path (str): Path to an image file or a folder containing images.
+
         Side effects:
             Saves cropped images to disk in a new folder or alongside the original file.
         """
         import os
+
         if os.path.isdir(input_path):
             images = read_images_from_folder(input_path)
             out_images = self.process_images(images)
@@ -104,10 +148,27 @@ class BodyFaceCropper:
 if __name__ == '__main__':
     # Command-line interface for cropping faces or bodies in images.
     import argparse
-    parser = argparse.ArgumentParser(description="Detect and crop faces or bodies in images using square or max-space cropping.")
+
+    parser = argparse.ArgumentParser(
+        description="Detect and crop faces or bodies in images using square or max-space cropping."
+    )
     parser.add_argument('input', help="Input image file or folder")
-    parser.add_argument('--crop-type', choices=['square', 'maxspace', 'both'], default='both',
-                        help="Crop type: 'square' for bounding box, 'maxspace' for largest possible square, or 'both' (default: both)")
+    parser.add_argument(
+        '--crop-type',
+        choices=['square', 'maxspace', 'both'],
+        default='both',
+        help="Crop type: 'square' for bounding box, 'maxspace' for largest possible square, or 'both' (default: both)"
+    )
+    parser.add_argument(
+        '--detection-target',
+        choices=['body_or_face', 'face_only'],
+        default='body_or_face',
+        help="Detection mode: 'body_or_face' to try body first then face, or 'face_only' to ignore body detection"
+    )
+
     args = parser.parse_args()
-    cropper = BodyFaceCropper(crop_type=args.crop_type)
+    cropper = BodyFaceCropper(
+        crop_type=args.crop_type,
+        detection_target=args.detection_target
+    )
     cropper.run(args.input)

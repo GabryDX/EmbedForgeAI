@@ -113,8 +113,20 @@ class TextualInversionDataPreparationUI:
         )
         self.crop_type_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
 
+        self.detection_target_label = ttk.Label(step3_frame, text="Detection Target:")
+        self.detection_target_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
+        self.detection_target_var = tk.StringVar(value="body_or_face")
+        self.detection_target_menu = ttk.Combobox(
+            step3_frame,
+            textvariable=self.detection_target_var,
+            state="readonly",
+            values=["body_or_face", "face_only"]
+        )
+        self.detection_target_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+
         self.method_label = ttk.Label(step3_frame, text="Method:")
-        self.method_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        self.method_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
 
         self.method_var = tk.StringVar(value="simple")
         self.method_menu = ttk.Combobox(
@@ -123,7 +135,7 @@ class TextualInversionDataPreparationUI:
             state="readonly",
             values=["simple", "yolo"]
         )
-        self.method_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+        self.method_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
 
         self.body_model_var = tk.StringVar(value="yolov8n")
         self.face_model_var = tk.StringVar(value="yolov8n-face-lindevs")
@@ -143,7 +155,9 @@ class TextualInversionDataPreparationUI:
                 "yolov8s-face-lindevs",
                 "yolov8m-face-lindevs",
                 "yolov8l-face-lindevs",
-                "yolov8x-face-lindevs"
+                "yolov8x-face-lindevs",
+                # "dlib",
+                # "mtcnn",
             ]
         )
 
@@ -152,16 +166,24 @@ class TextualInversionDataPreparationUI:
 
         def update_yolo_dropdowns(*_):
             if self.method_var.get() == "yolo" and self.face_body_enabled_var.get():
-                self.body_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-                self.body_model_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
-                self.face_label.grid(row=4, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-                self.face_model_menu.grid(row=4, column=1, sticky=tk.W, padx=5, pady=2)
+                # Show face model always for YOLO
+                self.face_label.grid(row=5, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+                self.face_model_menu.grid(row=5, column=1, sticky=tk.W, padx=5, pady=2)
+
+                # Show body model only when body detection is relevant
+                if self.detection_target_var.get() == "body_or_face":
+                    self.body_label.grid(row=4, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+                    self.body_model_menu.grid(row=4, column=1, sticky=tk.W, padx=5, pady=2)
+                else:
+                    self.body_label.grid_remove()
+                    self.body_model_menu.grid_remove()
             else:
                 self.body_label.grid_remove()
                 self.body_model_menu.grid_remove()
                 self.face_label.grid_remove()
                 self.face_model_menu.grid_remove()
 
+        self.detection_target_var.trace_add('write', lambda *_: update_yolo_dropdowns())
         self.method_var.trace_add('write', lambda *_: update_yolo_dropdowns())
 
         # Only last column stretches, so others stay left-aligned
@@ -178,13 +200,18 @@ class TextualInversionDataPreparationUI:
             if enabled:
                 self.crop_type_label.grid()
                 self.crop_type_menu.grid()
+                self.detection_target_label.grid()
+                self.detection_target_menu.grid()
                 self.method_label.grid()
                 self.method_menu.grid()
             else:
                 self.crop_type_label.grid_remove()
                 self.crop_type_menu.grid_remove()
+                self.detection_target_label.grid_remove()
+                self.detection_target_menu.grid_remove()
                 self.method_label.grid_remove()
                 self.method_menu.grid_remove()
+
             # Also update YOLO dropdowns visibility
             update_yolo_dropdowns()
 
@@ -400,10 +427,12 @@ class TextualInversionDataPreparationUI:
             messagebox.showinfo("Processing", "Running all steps...")
             try:
                 # Map UI fields to DataPreparationPipeline real params
-                step1_variant = self.method_var.get()  # 'simple' or 'yolo'
+                step2_variant = self.method_var.get()  # 'simple' or 'yolo'
                 step2_crop_type = self.crop_type_var.get() if self.face_body_enabled_var.get() else "square"
-                step2_model_body = self.body_model_var.get() if step1_variant == "yolo" else "yolov8n"
-                step2_model_face = self.face_model_var.get() if step1_variant == "yolo" else "dlib"
+                step2_model_body = self.body_model_var.get() if step2_variant == "yolo" else "yolov8n"
+                step2_model_face = self.face_model_var.get() if step2_variant == "yolo" else "dlib"
+                step2_detection_target = self.detection_target_var.get() if self.face_body_enabled_var.get() else "body_or_face"
+
                 step3_size = int(self.normalization_size_var.get()) if self.normalization_enabled_var.get() else 512
                 step4_mode = self.caption_mode_var.get() if self.caption_enabled_var.get() else "concise"
                 step4_model = self.caption_model_var.get() if self.caption_enabled_var.get() else "blip-base"
@@ -412,10 +441,11 @@ class TextualInversionDataPreparationUI:
                 step4_face_expand = float(self.caption_face_expand_var.get()) if self.caption_enabled_var.get() else 0.35
 
                 processor = DataPreparationPipeline(
-                    step2_variant=step1_variant,
+                    step2_variant=step2_variant,
                     step2_crop_type=step2_crop_type,
                     step2_model_body=step2_model_body,
                     step2_model_face=step2_model_face,
+                    step2_detection_target=step2_detection_target,
                     step3_size=step3_size,
                     step4_mode=step4_mode,
                     step4_model=step4_model,
@@ -468,6 +498,7 @@ class TextualInversionDataPreparationUI:
         self.method_var.set("simple")
         self.body_model_var.set("yolov8n")
         self.face_model_var.set("yolov8n-face-lindevs")
+        self.detection_target_var.set("body_or_face")
         self.normalization_size_var.set("512")
         self.caption_mode_var.set("concise")
         self.caption_model_var.set("blip-base")

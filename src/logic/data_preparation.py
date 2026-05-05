@@ -11,7 +11,11 @@ class DataPreparationPipeline:
         3. Normalization
         4. Caption generation
 
-    Step 4 now supports optional face-only caption generation.
+    Step 2 supports selecting detection mode:
+        - 'body_or_face'
+        - 'face_only'
+
+    Step 4 supports optional face-only caption generation.
     """
 
     def __init__(
@@ -20,6 +24,7 @@ class DataPreparationPipeline:
         step2_crop_type: str = "square",
         step2_model_body: str = "yolov8n",
         step2_model_face: str = "dlib",
+        step2_detection_target: str = "body_or_face",
         step3_size: int = 512,
         step4_mode: str = "concise",
         step4_model: str = "blip-base",
@@ -27,23 +32,28 @@ class DataPreparationPipeline:
         step4_face_only: bool = False,
         step4_face_expand: float = 0.35,
     ):
-        # Import step scripts
         from src.logic import (
             step1_square_padding,
             step3_normalize,
             step4_create_captions,
         )
 
-        # Select step2 script and class
+        if step2_detection_target not in ["body_or_face", "face_only"]:
+            raise ValueError("step2_detection_target must be 'body_or_face' or 'face_only'")
+
         if step2_variant == "simple":
             from src.logic import step2_identification_simple as step2_script
-            step2_cropper = step2_script.BodyFaceCropper()
+            step2_cropper = step2_script.BodyFaceCropper(
+                crop_type=step2_crop_type,
+                detection_target=step2_detection_target,
+            )
             step2_kwargs = {}
         elif step2_variant == "yolo":
             from src.logic import step2_identification_yolo as step2_script
             step2_cropper = step2_script.YoloFaceBodyCropper(
                 model_body=step2_model_body,
-                model_face=step2_model_face
+                model_face=step2_model_face,
+                detection_target=step2_detection_target,
             )
             step2_kwargs = {"crop_type": step2_crop_type}
         else:
@@ -122,12 +132,16 @@ class DataPreparationPipeline:
 # Example usage:
 if __name__ == "__main__":
     # Choose which step2 variant to use: 'simple' or 'yolo'
-    step2_variant = "simple"  # Change as needed
+    step2_variant = "yolo"  # Change as needed
 
     pipeline = DataPreparationPipeline(
         step2_variant=step2_variant,
-        step4_face_only=True,      # Enable face-only captioning
-        step4_face_expand=0.35     # Optional crop expansion around face
+        step2_crop_type="square",
+        step2_model_body="yolov8n",
+        step2_model_face="dlib",
+        step2_detection_target="face_only",  # or "body_or_face"
+        step4_face_only=True,                # Enable face-only captioning
+        step4_face_expand=0.35               # Optional crop expansion around face
     )
 
     # Example: Run all steps
