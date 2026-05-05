@@ -8,7 +8,7 @@ class TextualInversionTrainingUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Stable Diffusion Textual Inversion Training")
-        self.root.geometry("1400x1320")
+        self.root.geometry("1400x1620")
 
         self._current_runner = None
         self._current_log_window = None
@@ -28,6 +28,7 @@ class TextualInversionTrainingUI:
         self.learning_rate_var = tk.DoubleVar(value=5e-4)
         self.train_batch_size_var = tk.IntVar(value=4)
         self.max_train_steps_var = tk.IntVar(value=1000)
+        self.num_train_epochs_var = tk.IntVar(value=0)
         self.early_stopping_patience_var = tk.IntVar(value=0)
         self.early_stopping_min_delta_var = tk.DoubleVar(value=0.0)
         self.seed_var = tk.IntVar(value=42)
@@ -35,6 +36,10 @@ class TextualInversionTrainingUI:
 
         # Additional trainer args
         self.weight_decay_var = tk.DoubleVar(value=1e-2)
+        self.adam_beta1_var = tk.DoubleVar(value=0.9)
+        self.adam_beta2_var = tk.DoubleVar(value=0.999)
+        self.adam_epsilon_var = tk.DoubleVar(value=1e-8)
+
         self.gradient_accumulation_steps_var = tk.IntVar(value=1)
         self.max_grad_norm_var = tk.DoubleVar(value=1.0)
 
@@ -42,8 +47,13 @@ class TextualInversionTrainingUI:
         self.center_crop_var = tk.BooleanVar(value=False)
         self.disable_placeholder_injection_var = tk.BooleanVar(value=False)
         self.caption_prefix_var = tk.StringVar(value="a photo of")
+        self.repeats_var = tk.IntVar(value=100)
 
         self.mixed_precision_var = tk.StringVar(value="fp16")
+
+        self.lr_scheduler_var = tk.StringVar(value="constant_with_warmup")
+        self.lr_warmup_steps_var = tk.IntVar(value=100)
+        self.lr_num_cycles_var = tk.IntVar(value=1)
 
         self.logging_steps_var = tk.IntVar(value=10)
         self.save_steps_var = tk.IntVar(value=200)
@@ -77,35 +87,47 @@ class TextualInversionTrainingUI:
         fields = [
             {"label": "Dataset Folder:", "var": self.dataset_folder_var, "width": 40, "browse": self.select_dataset_folder, "help": "Folder with images and optional .txt captions", "type": "entry"},
             {"label": "Output Dir:", "var": self.output_dir_var, "width": 40, "browse": self.select_output_dir, "help": "Where to save outputs", "type": "entry"},
-            {"label": "Pretrained Model:", "var": self.pretrained_model_var, "width": 40, "browse": None, "help": "HuggingFace StableDiffusion 1.5 model id or local path", "type": "entry"},
+            {"label": "Pretrained Model:", "var": self.pretrained_model_var, "width": 40, "browse": None, "help": "HuggingFace SD 1.5 model id or local path", "type": "entry"},
             {"label": "Placeholder Token:", "var": self.placeholder_token_var, "width": 30, "browse": None, "help": "Token to train, e.g. <my_token>", "type": "entry"},
-            {"label": "Initializer Token:", "var": self.initializer_token_var, "width": 30, "browse": None, "help": "Existing token to initialize from, e.g. 'dog'", "type": "entry"},
-            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "browse": None, "help": "Learning rate for optimizer (default: 5e-4)", "type": "entry"},
+            {"label": "Initializer Token:", "var": self.initializer_token_var, "width": 30, "browse": None, "help": "Existing token to initialize from, e.g. dog", "type": "entry"},
 
-            {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "browse": None, "help": "Batch size for training (default: 4)", "type": "combo", "values": [1, 2, 4, 8, 16]},
-            {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "browse": None, "help": "Total training steps (default: 1000)", "type": "entry"},
+            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "browse": None, "help": "Optimizer learning rate", "type": "entry"},
+            {"label": "LR Scheduler:", "var": self.lr_scheduler_var, "width": 24, "browse": None, "help": "Learning rate schedule", "type": "combo",
+             "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
+            {"label": "LR Warmup Steps:", "var": self.lr_warmup_steps_var, "width": 12, "browse": None, "help": "Warmup steps before main LR schedule", "type": "entry"},
+            {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "browse": None, "help": "Used by cosine_with_restarts", "type": "entry"},
+
+            {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "browse": None, "help": "Batch size for training", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "browse": None, "help": "If > 0, overrides epochs", "type": "entry"},
+            {"label": "Num Train Epochs:", "var": self.num_train_epochs_var, "width": 12, "browse": None, "help": "Used if max_train_steps <= 0", "type": "entry"},
+            {"label": "Repeats:", "var": self.repeats_var, "width": 12, "browse": None, "help": "Virtual dataset repetition count", "type": "entry"},
+
             {"label": "Early Stop Patience:", "var": self.early_stopping_patience_var, "width": 12, "browse": None, "help": "0 disables early stopping", "type": "entry"},
             {"label": "Early Stop Min Delta:", "var": self.early_stopping_min_delta_var, "width": 12, "browse": None, "help": "Minimum loss improvement required", "type": "entry"},
-            {"label": "Seed:", "var": self.seed_var, "width": 12, "browse": None, "help": "Random seed for reproducibility (default: 42)", "type": "entry"},
+            {"label": "Seed:", "var": self.seed_var, "width": 12, "browse": None, "help": "Random seed for reproducibility", "type": "entry"},
             {"label": "Num Workers:", "var": self.num_workers_var, "width": 12, "browse": None, "help": "Dataloader workers", "type": "entry"},
-            {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "browse": None, "help": "Default: 1e-2", "type": "entry"},
 
-            {"label": "Grad Accumulation:", "var": self.gradient_accumulation_steps_var, "width": 12, "browse": None, "help": "Default: 1", "type": "combo", "values": [1, 2, 4, 8, 16]},
-            {"label": "Max Grad Norm:", "var": self.max_grad_norm_var, "width": 12, "browse": None, "help": "Default: 1.0", "type": "entry"},
+            {"label": "Weight Decay:", "var": self.weight_decay_var, "width": 12, "browse": None, "help": "AdamW weight decay", "type": "entry"},
+            {"label": "Adam Beta1:", "var": self.adam_beta1_var, "width": 12, "browse": None, "help": "AdamW beta1", "type": "entry"},
+            {"label": "Adam Beta2:", "var": self.adam_beta2_var, "width": 12, "browse": None, "help": "AdamW beta2", "type": "entry"},
+            {"label": "Adam Epsilon:", "var": self.adam_epsilon_var, "width": 12, "browse": None, "help": "AdamW epsilon", "type": "entry"},
 
-            {"label": "Resolution:", "var": self.resolution_var, "width": 12, "browse": None, "help": "Default: 512", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
-            {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "browse": None, "help": "Default: a photo of", "type": "entry"},
+            {"label": "Grad Accumulation:", "var": self.gradient_accumulation_steps_var, "width": 12, "browse": None, "help": "Gradient accumulation steps", "type": "combo", "values": [1, 2, 4, 8, 16]},
+            {"label": "Max Grad Norm:", "var": self.max_grad_norm_var, "width": 12, "browse": None, "help": "Gradient clipping", "type": "entry"},
+
+            {"label": "Resolution:", "var": self.resolution_var, "width": 12, "browse": None, "help": "Training image resolution", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
+            {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "browse": None, "help": "Default prompt prefix", "type": "entry"},
 
             {"label": "Mixed Precision:", "var": self.mixed_precision_var, "width": 12, "browse": None, "help": "Precision mode", "type": "combo", "values": ["no", "fp16", "bf16"]},
 
-            {"label": "Logging Steps:", "var": self.logging_steps_var, "width": 12, "browse": None, "help": "Default: 10", "type": "entry"},
-            {"label": "Save Steps:", "var": self.save_steps_var, "width": 12, "browse": None, "help": "Default: 200", "type": "entry"},
-            {"label": "Preview Steps:", "var": self.preview_steps_var, "width": 12, "browse": None, "help": "Default: 100", "type": "entry"},
+            {"label": "Logging Steps:", "var": self.logging_steps_var, "width": 12, "browse": None, "help": "How often to log", "type": "entry"},
+            {"label": "Save Steps:", "var": self.save_steps_var, "width": 12, "browse": None, "help": "How often to save embeddings", "type": "entry"},
+            {"label": "Preview Steps:", "var": self.preview_steps_var, "width": 12, "browse": None, "help": "How often to generate preview", "type": "entry"},
             {"label": "Preview Prompt:", "var": self.preview_prompt_var, "width": 40, "browse": None, "help": "Optional custom preview prompt", "type": "entry"},
 
-            {"label": "Preview Inference Steps:", "var": self.preview_inference_steps_var, "width": 12, "browse": None, "help": "Default: 20", "type": "combo", "values": [10, 20, 30, 50]},
-            {"label": "Preview Guidance Scale:", "var": self.preview_guidance_scale_var, "width": 12, "browse": None, "help": "Default: 7.5", "type": "entry"},
-            {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "browse": None, "help": "Default: 32", "type": "entry"},
+            {"label": "Preview Inference Steps:", "var": self.preview_inference_steps_var, "width": 12, "browse": None, "help": "Preview generation steps", "type": "combo", "values": [10, 20, 30, 50]},
+            {"label": "Preview Guidance Scale:", "var": self.preview_guidance_scale_var, "width": 12, "browse": None, "help": "Preview CFG scale", "type": "entry"},
+            {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "browse": None, "help": "Dataset token validation sample count", "type": "entry"},
         ]
 
         for i, field in enumerate(fields):
@@ -223,15 +245,21 @@ class TextualInversionTrainingUI:
             pretrained_model_name_or_path=self.pretrained_model_var.get().strip(),
             placeholder_token=self.placeholder_token_var.get().strip(),
             initializer_token=self.initializer_token_var.get().strip() or None,
+
             learning_rate=self.learning_rate_var.get(),
             train_batch_size=self.train_batch_size_var.get(),
             max_train_steps=self.max_train_steps_var.get(),
+            num_train_epochs=self.num_train_epochs_var.get(),
             early_stopping_patience=self.early_stopping_patience_var.get(),
             early_stopping_min_delta=self.early_stopping_min_delta_var.get(),
             seed=self.seed_var.get(),
             num_workers=self.num_workers_var.get(),
 
             weight_decay=self.weight_decay_var.get(),
+            adam_beta1=self.adam_beta1_var.get(),
+            adam_beta2=self.adam_beta2_var.get(),
+            adam_epsilon=self.adam_epsilon_var.get(),
+
             gradient_accumulation_steps=self.gradient_accumulation_steps_var.get(),
             max_grad_norm=self.max_grad_norm_var.get(),
 
@@ -239,8 +267,13 @@ class TextualInversionTrainingUI:
             center_crop=self.center_crop_var.get(),
             disable_placeholder_injection=self.disable_placeholder_injection_var.get(),
             caption_prefix=self.caption_prefix_var.get().strip(),
+            repeats=self.repeats_var.get(),
 
             mixed_precision=self.mixed_precision_var.get().strip(),
+
+            lr_scheduler=self.lr_scheduler_var.get().strip(),
+            lr_warmup_steps=self.lr_warmup_steps_var.get(),
+            lr_num_cycles=self.lr_num_cycles_var.get(),
 
             logging_steps=self.logging_steps_var.get(),
             save_steps=self.save_steps_var.get(),
@@ -258,9 +291,18 @@ class TextualInversionTrainingUI:
             enable_xformers=self.enable_xformers_var.get(),
         )
 
+    def _poll_runner_finished(self):
+        if self._current_runner and self._current_runner.is_running():
+            self.root.after(200, self._poll_runner_finished)
+        else:
+            self.start_button.config(state=tk.NORMAL)
+
+
     def stop_training(self):
         if self._current_runner and self._current_runner.is_running():
             self._current_runner.stop()
+            self.start_button.config(state=tk.DISABLED)
+            self._poll_runner_finished()
 
     def run_all(self):
         from tkinter.scrolledtext import ScrolledText
@@ -302,6 +344,14 @@ class TextualInversionTrainingUI:
             messagebox.showerror("Missing Model", "Pretrained model path or HF id is required.")
             return
 
+        # For epoch-based mode, allow max_train_steps <= 0 as long as epochs > 0
+        if args.max_train_steps <= 0 and args.num_train_epochs <= 0:
+            messagebox.showerror(
+                "Missing Training Length",
+                "Set Max Train Steps > 0, or set Num Train Epochs > 0."
+            )
+            return
+
         log_window = tk.Toplevel(self.root)
         log_window.title("Training Log")
         log_window.geometry("1000x900")
@@ -316,14 +366,16 @@ class TextualInversionTrainingUI:
         progress_frame = ttk.Frame(main_vframe)
         progress_frame.pack(fill=tk.X, padx=10, pady=5)
 
-        progress_label = ttk.Label(progress_frame, text=f"Progress: Step 0/{args.max_train_steps}")
+        initial_max_steps = args.max_train_steps if args.max_train_steps > 0 else max(args.num_train_epochs, 1)
+
+        progress_label = ttk.Label(progress_frame, text=f"Progress: Step 0/{initial_max_steps}")
         progress_label.pack(side=tk.LEFT)
 
         progress_var = tk.DoubleVar(value=0)
         progress_bar = ttk.Progressbar(
             progress_frame,
             variable=progress_var,
-            maximum=args.max_train_steps,
+            maximum=initial_max_steps,
             length=400
         )
         progress_bar.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
@@ -381,6 +433,7 @@ class TextualInversionTrainingUI:
             def update():
                 percent = (step / max_steps) * 100 if max_steps else 0
                 progress_label.config(text=f"Progress: Step {step}/{max_steps} ({percent:.1f}%)")
+                progress_bar.configure(maximum=max_steps)
                 progress_var.set(step)
             safe_after(update)
 
@@ -465,12 +518,17 @@ class TextualInversionTrainingUI:
         self.learning_rate_var.set(5e-4)
         self.train_batch_size_var.set(4)
         self.max_train_steps_var.set(1000)
+        self.num_train_epochs_var.set(0)
         self.early_stopping_patience_var.set(0)
         self.early_stopping_min_delta_var.set(0.0)
         self.seed_var.set(42)
         self.num_workers_var.set(2)
 
         self.weight_decay_var.set(1e-2)
+        self.adam_beta1_var.set(0.9)
+        self.adam_beta2_var.set(0.999)
+        self.adam_epsilon_var.set(1e-8)
+
         self.gradient_accumulation_steps_var.set(1)
         self.max_grad_norm_var.set(1.0)
 
@@ -478,8 +536,13 @@ class TextualInversionTrainingUI:
         self.center_crop_var.set(False)
         self.disable_placeholder_injection_var.set(False)
         self.caption_prefix_var.set("a photo of")
+        self.repeats_var.set(100)
 
         self.mixed_precision_var.set("fp16")
+
+        self.lr_scheduler_var.set("constant_with_warmup")
+        self.lr_warmup_steps_var.set(100)
+        self.lr_num_cycles_var.set(1)
 
         self.logging_steps_var.set(10)
         self.save_steps_var.set(200)
