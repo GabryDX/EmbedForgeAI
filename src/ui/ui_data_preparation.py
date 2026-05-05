@@ -17,8 +17,11 @@ class TextualInversionDataPreparationUI:
         self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
 
         # Title
-        ttk.Label(self.main_frame, text="Textual Inversion Data Preparation",
-                  font=("Arial", 14, "bold")).grid(row=0, column=0, columnspan=2, pady=10)
+        ttk.Label(
+            self.main_frame,
+            text="Textual Inversion Data Preparation",
+            font=("Arial", 14, "bold")
+        ).grid(row=0, column=0, columnspan=2, pady=10)
 
         # Step 1: Setup
         self._setup_step1()
@@ -38,16 +41,27 @@ class TextualInversionDataPreparationUI:
         setup_frame.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
         # Entry for dataset folder path
         self.dataset_folder_var = tk.StringVar()
-        self.dataset_folder_entry = ttk.Entry(setup_frame, textvariable=self.dataset_folder_var, width=50)
+        self.dataset_folder_entry = ttk.Entry(
+            setup_frame,
+            textvariable=self.dataset_folder_var,
+            width=50
+        )
         self.dataset_folder_entry.pack(side=tk.LEFT, padx=(0, 10), fill=tk.X, expand=True)
+
         # Button to select folder
-        ttk.Button(setup_frame, text="Select Dataset Folder", command=self.select_dataset_folder).pack(side=tk.LEFT, padx=(0, 5))
+        ttk.Button(
+            setup_frame,
+            text="Select Dataset Folder",
+            command=self.select_dataset_folder
+        ).pack(side=tk.LEFT, padx=(0, 5))
+
         self.dataset_folder = None
 
     def _setup_step2(self):
         self.square_padding_var = tk.BooleanVar(value=True)
         step2_frame = ttk.LabelFrame(self.main_frame, text="Step 2: Square Padding", padding="10")
         step2_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
         # Use grid for alignment
         cb = ttk.Checkbutton(
             step2_frame,
@@ -55,13 +69,20 @@ class TextualInversionDataPreparationUI:
             variable=self.square_padding_var
         )
         cb.grid(row=0, column=0, sticky=tk.W, padx=5)
+
         self.status_step_2 = ttk.Label(step2_frame)
         self.status_step_2.grid(row=0, column=2, sticky=tk.E, padx=10)
+
         # Only last column stretches, so others stay left-aligned
         step2_frame.grid_columnconfigure(1, weight=1)
+
         def update_status(*_):
             enabled = self.square_padding_var.get()
-            self.status_step_2.config(text="✓ Enabled" if enabled else "⏸ Disabled", foreground="green" if enabled else "gray")
+            self.status_step_2.config(
+                text="✓ Enabled" if enabled else "⏸ Disabled",
+                foreground="green" if enabled else "gray"
+            )
+
         self.square_padding_var.trace_add('write', lambda *_: update_status())
         update_status()
 
@@ -69,32 +90,66 @@ class TextualInversionDataPreparationUI:
         self.face_body_enabled_var = tk.BooleanVar(value=True)
         step3_frame = ttk.LabelFrame(self.main_frame, text="Step 3: Face and Body Identification", padding="10")
         step3_frame.grid(row=3, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
         cb = ttk.Checkbutton(
             step3_frame,
             text="Enable Face and Body Identification",
             variable=self.face_body_enabled_var
         )
         cb.grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
+
         self.status_step_3 = ttk.Label(step3_frame)
         self.status_step_3.grid(row=0, column=3, sticky=tk.E, padx=10)
+
         self.crop_type_label = ttk.Label(step3_frame, text="Crop Type:")
         self.crop_type_label.grid(row=1, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
         self.crop_type_var = tk.StringVar(value="square")
-        self.crop_type_menu = ttk.Combobox(step3_frame, textvariable=self.crop_type_var, state="readonly", values=["square", "maxspace", "both"])
+        self.crop_type_menu = ttk.Combobox(
+            step3_frame,
+            textvariable=self.crop_type_var,
+            state="readonly",
+            values=["square", "maxspace", "both"]
+        )
         self.crop_type_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
+
         self.method_label = ttk.Label(step3_frame, text="Method:")
         self.method_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
         self.method_var = tk.StringVar(value="simple")
-        self.method_menu = ttk.Combobox(step3_frame, textvariable=self.method_var, state="readonly", values=["simple", "yolo"])
+        self.method_menu = ttk.Combobox(
+            step3_frame,
+            textvariable=self.method_var,
+            state="readonly",
+            values=["simple", "yolo"]
+        )
         self.method_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+
         self.body_model_var = tk.StringVar(value="yolov8n")
         self.face_model_var = tk.StringVar(value="yolov8n-face-lindevs")
-        self.body_model_menu = ttk.Combobox(step3_frame, textvariable=self.body_model_var, state="readonly",
-            values=["yolov8n", "yolov8s", "yolov8m", "yolov8l", "yolov8x"])
-        self.face_model_menu = ttk.Combobox(step3_frame, textvariable=self.face_model_var, state="readonly",
-            values=["yolov8n-face-lindevs", "yolov8s-face-lindevs", "yolov8m-face-lindevs", "yolov8l-face-lindevs", "yolov8x-face-lindevs"])
+
+        self.body_model_menu = ttk.Combobox(
+            step3_frame,
+            textvariable=self.body_model_var,
+            state="readonly",
+            values=["yolov8n", "yolov8s", "yolov8m", "yolov8l", "yolov8x"]
+        )
+        self.face_model_menu = ttk.Combobox(
+            step3_frame,
+            textvariable=self.face_model_var,
+            state="readonly",
+            values=[
+                "yolov8n-face-lindevs",
+                "yolov8s-face-lindevs",
+                "yolov8m-face-lindevs",
+                "yolov8l-face-lindevs",
+                "yolov8x-face-lindevs"
+            ]
+        )
+
         self.body_label = ttk.Label(step3_frame, text="YOLO Body Model:")
         self.face_label = ttk.Label(step3_frame, text="YOLO Face Model:")
+
         def update_yolo_dropdowns(*_):
             if self.method_var.get() == "yolo" and self.face_body_enabled_var.get():
                 self.body_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
@@ -106,12 +161,19 @@ class TextualInversionDataPreparationUI:
                 self.body_model_menu.grid_remove()
                 self.face_label.grid_remove()
                 self.face_model_menu.grid_remove()
+
         self.method_var.trace_add('write', lambda *_: update_yolo_dropdowns())
+
         # Only last column stretches, so others stay left-aligned
         step3_frame.grid_columnconfigure(2, weight=1)
+
         def update_step3_fields(*_):
             enabled = self.face_body_enabled_var.get()
-            self.status_step_3.config(text="✓ Enabled" if enabled else "⏸ Disabled", foreground="green" if enabled else "gray")
+            self.status_step_3.config(
+                text="✓ Enabled" if enabled else "⏸ Disabled",
+                foreground="green" if enabled else "gray"
+            )
+
             # Show/hide crop type and method
             if enabled:
                 self.crop_type_label.grid()
@@ -125,6 +187,7 @@ class TextualInversionDataPreparationUI:
                 self.method_menu.grid_remove()
             # Also update YOLO dropdowns visibility
             update_yolo_dropdowns()
+
         self.face_body_enabled_var.trace_add('write', lambda *_: update_step3_fields())
         update_step3_fields()
 
@@ -132,35 +195,52 @@ class TextualInversionDataPreparationUI:
         self.normalization_enabled_var = tk.BooleanVar(value=True)
         step4_frame = ttk.LabelFrame(self.main_frame, text="Step 4: Normalization", padding="10")
         step4_frame.grid(row=4, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
         cb = ttk.Checkbutton(
             step4_frame,
             text="Enable Normalization",
             variable=self.normalization_enabled_var
         )
         cb.grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
+
         self.status_step_4 = ttk.Label(step4_frame)
         self.status_step_4.grid(row=0, column=2, sticky=tk.E, padx=10)
+
         self.norm_size_label = ttk.Label(step4_frame, text="Size:")
         self.norm_size_label.grid(row=1, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
         self.normalization_size_var = tk.StringVar(value="512")
-        self.normalization_size_menu = ttk.Combobox(step4_frame, textvariable=self.normalization_size_var, state="readonly", values=["512", "768"])
+        self.normalization_size_menu = ttk.Combobox(
+            step4_frame,
+            textvariable=self.normalization_size_var,
+            state="readonly",
+            values=["512", "768"]
+        )
         self.normalization_size_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
         # Only last column stretches, so others stay left-aligned
         step4_frame.grid_columnconfigure(1, weight=1)
+
         def update_status_4(*_):
             enabled = self.normalization_enabled_var.get()
-            self.status_step_4.config(text="✓ Enabled" if enabled else "⏸ Disabled", foreground="green" if enabled else "gray")
+            self.status_step_4.config(
+                text="✓ Enabled" if enabled else "⏸ Disabled",
+                foreground="green" if enabled else "gray"
+            )
             if enabled:
                 self.norm_size_label.grid()
                 self.normalization_size_menu.grid()
             else:
                 self.norm_size_label.grid_remove()
                 self.normalization_size_menu.grid_remove()
+
         self.normalization_enabled_var.trace_add('write', lambda *_: update_status_4())
         update_status_4()
 
     def _setup_step5(self):
         self.caption_enabled_var = tk.BooleanVar(value=True)
+        self.caption_face_only_var = tk.BooleanVar(value=False)
+        self.caption_face_expand_var = tk.StringVar(value="0.35")
+
         step5_frame = ttk.LabelFrame(self.main_frame, text="Step 5: Caption Generation", padding="10")
         step5_frame.grid(row=5, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
 
@@ -216,6 +296,24 @@ class TextualInversionDataPreparationUI:
         )
         self.caption_max_image_size_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
 
+        self.caption_face_only_check = ttk.Checkbutton(
+            step5_frame,
+            text="Face Only Captioning",
+            variable=self.caption_face_only_var
+        )
+        self.caption_face_only_check.grid(row=4, column=0, sticky=tk.W, padx=5, pady=2)
+
+        self.caption_face_expand_label = ttk.Label(step5_frame, text="Face Expand:")
+        self.caption_face_expand_label.grid(row=5, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
+        self.caption_face_expand_menu = ttk.Combobox(
+            step5_frame,
+            textvariable=self.caption_face_expand_var,
+            state="readonly",
+            values=["0.15", "0.25", "0.35", "0.50", "0.75", "1.0"]
+        )
+        self.caption_face_expand_menu.grid(row=5, column=1, sticky=tk.W, padx=5, pady=2)
+
         # Only last column stretches, so others stay left-aligned
         step5_frame.grid_columnconfigure(1, weight=1)
 
@@ -225,6 +323,7 @@ class TextualInversionDataPreparationUI:
                 text="✓ Enabled" if enabled else "⏸ Disabled",
                 foreground="green" if enabled else "gray"
             )
+
             if enabled:
                 self.caption_mode_label.grid()
                 self.caption_mode_menu.grid()
@@ -232,6 +331,9 @@ class TextualInversionDataPreparationUI:
                 self.caption_model_menu.grid()
                 self.caption_max_image_size_label.grid()
                 self.caption_max_image_size_menu.grid()
+                self.caption_face_only_check.grid()
+                self.caption_face_expand_label.grid()
+                self.caption_face_expand_menu.grid()
             else:
                 self.caption_mode_label.grid_remove()
                 self.caption_mode_menu.grid_remove()
@@ -239,6 +341,9 @@ class TextualInversionDataPreparationUI:
                 self.caption_model_menu.grid_remove()
                 self.caption_max_image_size_label.grid_remove()
                 self.caption_max_image_size_menu.grid_remove()
+                self.caption_face_only_check.grid_remove()
+                self.caption_face_expand_label.grid_remove()
+                self.caption_face_expand_menu.grid_remove()
 
         self.caption_enabled_var.trace_add('write', lambda *_: update_status_5())
         update_status_5()
@@ -246,6 +351,7 @@ class TextualInversionDataPreparationUI:
     def _setup_bottom_controls(self):
         button_frame = ttk.Frame(self.main_frame)
         button_frame.grid(row=6, column=0, columnspan=2, pady=20)
+
         ttk.Button(button_frame, text="Generate Training Set", command=self.run_all).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Reset", command=self.reset_all).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window).pack(side=tk.LEFT, padx=5)
@@ -288,6 +394,7 @@ class TextualInversionDataPreparationUI:
         # Always get the folder from the entry (user may have pasted/edited it)
         folder_path = self.dataset_folder_var.get().strip()
         folder_path = folder_path.rstrip('/\\')  # Remove trailing slashes
+
         if folder_path:
             self.dataset_folder = folder_path
             messagebox.showinfo("Processing", "Running all steps...")
@@ -295,12 +402,14 @@ class TextualInversionDataPreparationUI:
                 # Map UI fields to DataPreparationPipeline real params
                 step1_variant = self.method_var.get()  # 'simple' or 'yolo'
                 step2_crop_type = self.crop_type_var.get() if self.face_body_enabled_var.get() else "square"
-                step2_model_body = self.body_model_var.get() if step1_variant == "yolo" else 'yolov8n'
-                step2_model_face = self.face_model_var.get() if step1_variant == "yolo" else 'dlib'
+                step2_model_body = self.body_model_var.get() if step1_variant == "yolo" else "yolov8n"
+                step2_model_face = self.face_model_var.get() if step1_variant == "yolo" else "dlib"
                 step3_size = int(self.normalization_size_var.get()) if self.normalization_enabled_var.get() else 512
                 step4_mode = self.caption_mode_var.get() if self.caption_enabled_var.get() else "concise"
                 step4_model = self.caption_model_var.get() if self.caption_enabled_var.get() else "blip-base"
                 step4_max_image_size = int(self.caption_max_image_size_var.get()) if self.caption_enabled_var.get() else 1024
+                step4_face_only = self.caption_face_only_var.get() if self.caption_enabled_var.get() else False
+                step4_face_expand = float(self.caption_face_expand_var.get()) if self.caption_enabled_var.get() else 0.35
 
                 processor = DataPreparationPipeline(
                     step2_variant=step1_variant,
@@ -310,7 +419,9 @@ class TextualInversionDataPreparationUI:
                     step3_size=step3_size,
                     step4_mode=step4_mode,
                     step4_model=step4_model,
-                    step4_max_image_size=step4_max_image_size
+                    step4_max_image_size=step4_max_image_size,
+                    step4_face_only=step4_face_only,
+                    step4_face_expand=step4_face_expand
                 )
 
                 # Dynamically select steps based on enabled UI variables
@@ -361,6 +472,8 @@ class TextualInversionDataPreparationUI:
         self.caption_mode_var.set("concise")
         self.caption_model_var.set("blip-base")
         self.caption_max_image_size_var.set("1024")
+        self.caption_face_only_var.set(False)
+        self.caption_face_expand_var.set("0.35")
 
         # Reset dataset folder selection and entry
         self.dataset_folder = None

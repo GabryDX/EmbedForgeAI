@@ -10,6 +10,8 @@ class DataPreparationPipeline:
         2. Body/face cropping
         3. Normalization
         4. Caption generation
+
+    Step 4 now supports optional face-only caption generation.
     """
 
     def __init__(
@@ -22,6 +24,8 @@ class DataPreparationPipeline:
         step4_mode: str = "concise",
         step4_model: str = "blip-base",
         step4_max_image_size: int = 1024,
+        step4_face_only: bool = False,
+        step4_face_expand: float = 0.35,
     ):
         # Import step scripts
         from src.logic import (
@@ -57,6 +61,8 @@ class DataPreparationPipeline:
                     "mode": step4_mode,
                     "model_name": step4_model,
                     "max_image_size": step4_max_image_size,
+                    "face_only": step4_face_only,
+                    "face_expand": step4_face_expand,
                 },
             ),
         ]
@@ -117,7 +123,12 @@ class DataPreparationPipeline:
 if __name__ == "__main__":
     # Choose which step2 variant to use: 'simple' or 'yolo'
     step2_variant = "simple"  # Change as needed
-    pipeline = DataPreparationPipeline(step2_variant=step2_variant)
+
+    pipeline = DataPreparationPipeline(
+        step2_variant=step2_variant,
+        step4_face_only=True,      # Enable face-only captioning
+        step4_face_expand=0.35     # Optional crop expansion around face
+    )
 
     # Example: Run all steps
     # pipeline.run(input_path="input_images", output_path="output_images")
