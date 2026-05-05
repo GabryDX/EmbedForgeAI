@@ -242,6 +242,7 @@ class TextualInversionDataPreparationUI:
     def select_dataset_folder(self):
         folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
         if folder_selected:
+            folder_selected = folder_selected.rstrip('/\\')  # Remove trailing slashes
             self.dataset_folder = folder_selected
             self.dataset_folder_var.set(folder_selected)
             messagebox.showinfo("Dataset Folder Selected", f"Selected folder:\n{folder_selected}")
@@ -249,6 +250,7 @@ class TextualInversionDataPreparationUI:
     def run_all(self):
         # Always get the folder from the entry (user may have pasted/edited it)
         folder_path = self.dataset_folder_var.get().strip()
+        folder_path = folder_path.rstrip('/\\')  # Remove trailing slashes
         if folder_path:
             self.dataset_folder = folder_path
             messagebox.showinfo("Processing", "Running all steps...")

@@ -2,13 +2,14 @@
 
 import os
 import json
+import math
 import argparse
 import logging
 from datetime import datetime
 from contextlib import nullcontext
 
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 from PIL import Image
 from tqdm import tqdm
 from diffusers import StableDiffusionPipeline, DDPMScheduler
@@ -16,9 +17,9 @@ from glob import glob
 
 # Import shared training utilities
 try:
-    from .training_utils import set_seed, CaptionedImageDataset
+    from .training_utils import get_lr_lambda, set_seed, CaptionedImageDataset, RepeatedDataset
 except ImportError:
-    from training_utils import set_seed, CaptionedImageDataset
+    from training_utils import get_lr_lambda, set_seed, CaptionedImageDataset, RepeatedDataset
 
 
 class TextualInversionTrainer:
@@ -116,15 +117,15 @@ class TextualInversionTrainer:
         self.optimizer = torch.optim.AdamW(
             [self.embedding_layer.weight],
             lr=args.learning_rate,
-            betas=(0.9, 0.999),
+            betas=(args.adam_beta1, args.adam_beta2),
             weight_decay=args.weight_decay,
-            eps=1e-8,
+            eps=args.adam_epsilon,
         )
 
-        self.scaler = torch.cuda.amp.GradScaler(enabled=self.use_grad_scaler)
+        self.scaler = torch.amp.GradScaler('cuda', enabled=self.use_grad_scaler)
 
         # Prepare dataset and dataloader
-        self.dataset = CaptionedImageDataset(
+        base_dataset = CaptionedImageDataset(
             args.dataset_dir,
             self.tokenizer,
             args.placeholder_token,
@@ -134,8 +135,11 @@ class TextualInversionTrainer:
             caption_prefix=args.caption_prefix,
         )
 
-        if len(self.dataset) == 0:
+        if len(base_dataset) == 0:
             raise ValueError(f"No training samples found in dataset_dir={args.dataset_dir}")
+
+        self.base_dataset = base_dataset
+        self.dataset = RepeatedDataset(base_dataset, repeats=args.repeats)
 
         self._validate_dataset_token_usage()
 
@@ -149,6 +153,32 @@ class TextualInversionTrainer:
             persistent_workers=(args.num_workers > 0),
         )
 
+        self.num_update_steps_per_epoch = max(
+            1, math.ceil(len(self.dataloader) / args.gradient_accumulation_steps)
+        )
+
+        if args.max_train_steps is None or args.max_train_steps <= 0:
+            if args.num_train_epochs is None or args.num_train_epochs <= 0:
+                raise ValueError("You must provide either --max_train_steps > 0 or --num_train_epochs > 0")
+            self.args.max_train_steps = args.num_train_epochs * self.num_update_steps_per_epoch
+            logging.info(
+                f"Derived max_train_steps={self.args.max_train_steps} from "
+                f"num_train_epochs={args.num_train_epochs}"
+            )
+        elif args.num_train_epochs is not None and args.num_train_epochs > 0:
+            logging.info(
+                f"Both max_train_steps={args.max_train_steps} and num_train_epochs={args.num_train_epochs} set; "
+                f"using max_train_steps."
+            )
+
+        lr_lambda = get_lr_lambda(
+            scheduler_name=args.lr_scheduler,
+            num_warmup_steps=args.lr_warmup_steps,
+            num_training_steps=self.args.max_train_steps,
+            num_cycles=args.lr_num_cycles,
+        )
+        self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
+
         self._save_metadata()
 
     def _load_pretrained_model(self):
@@ -156,12 +186,10 @@ class TextualInversionTrainer:
         model_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "models", "step5")
         os.makedirs(model_dir, exist_ok=True)
         model_path = model_dir
-        # If the input is a local path, use as is. If it's a model id, download to model_path
         pretrained = self.args.pretrained_model_name_or_path
         if os.path.isdir(pretrained):
             model_path = pretrained
         else:
-            # If model_path doesn't have model files, download
             logging.info(os.path.join(model_path, "model_index.json"))
             if not any("model_index.json" in files for files in os.listdir(model_path)):
                 logging.info(f"Downloading model {pretrained} to {model_path}...")
@@ -170,7 +198,6 @@ class TextualInversionTrainer:
                     torch_dtype=self.weight_dtype,
                     cache_dir=model_path
                 )
-            # Find the actual directory with model_index.json
             candidates = glob(os.path.join(model_path, "**", "model_index.json"), recursive=True)
             if not candidates:
                 raise FileNotFoundError(f"Could not find model_index.json under {model_path}")
@@ -187,14 +214,14 @@ class TextualInversionTrainer:
 
         if self.args.enable_vae_slicing:
             try:
-                self.pipe.enable_vae_slicing()
+                self.pipe.vae.enable_slicing()
                 logging.info("Enabled VAE slicing")
             except Exception as e:
                 logging.warning(f"Could not enable VAE slicing: {e}")
 
         if self.args.enable_vae_tiling:
             try:
-                self.pipe.enable_vae_tiling()
+                self.pipe.vae.enable_tiling()
                 logging.info("Enabled VAE tiling")
             except Exception as e:
                 logging.warning(f"Could not enable VAE tiling: {e}")
@@ -212,10 +239,10 @@ class TextualInversionTrainer:
         This assumes CaptionedImageDataset returns tokenized input_ids.
         """
         found_count = 0
-        checked = min(len(self.dataset), self.args.validation_samples_to_check)
+        checked = min(len(self.base_dataset), self.args.validation_samples_to_check)
 
         for i in range(checked):
-            sample = self.dataset[i]
+            sample = self.base_dataset[i]
             input_ids = sample["input_ids"]
             if isinstance(input_ids, torch.Tensor):
                 contains = (input_ids == self.token_id).any().item()
@@ -230,9 +257,7 @@ class TextualInversionTrainer:
                 f"first {checked} tokenized dataset samples. Training would not work."
             )
 
-        logging.info(
-            f"Placeholder token found in {found_count}/{checked} checked samples."
-        )
+        logging.info(f"Placeholder token found in {found_count}/{checked} checked samples.")
 
         if found_count < checked:
             logging.warning(
@@ -297,7 +322,10 @@ class TextualInversionTrainer:
             "torch_dtype": str(self.weight_dtype),
             "placeholder_token": self.args.placeholder_token,
             "placeholder_token_id": int(self.token_id),
-            "dataset_size": len(self.dataset),
+            "base_dataset_size": len(self.base_dataset),
+            "effective_dataset_size": len(self.dataset),
+            "repeats": self.args.repeats,
+            "num_update_steps_per_epoch": self.num_update_steps_per_epoch,
             "num_trainable_parameters": int(sum(p.numel() for p in [self.embedding_layer.weight] if p.requires_grad)),
             "model_name_or_path": self.args.pretrained_model_name_or_path,
             "timestamp": datetime.utcnow().isoformat() + "Z",
@@ -370,13 +398,13 @@ class TextualInversionTrainer:
                     bsz = latents.shape[0]
                     timesteps = torch.randint(
                         0,
-                        self.pipe.scheduler.config.num_train_timesteps,
+                        self.noise_scheduler.config.num_train_timesteps,
                         (bsz,),
                         device=self.device
                     ).long()
 
                     # 3. Add noise to the latents
-                    noisy_latents = self.pipe.scheduler.add_noise(latents, noise, timesteps)
+                    noisy_latents = self.noise_scheduler.add_noise(latents, noise, timesteps)
 
                     with self._autocast_context():
                         # 4. Get text encoder hidden states
@@ -427,6 +455,7 @@ class TextualInversionTrainer:
                                 )
                             self.optimizer.step()
 
+                        self.lr_scheduler.step()
                         self.optimizer.zero_grad(set_to_none=True)
 
                         # Keep only placeholder token updated
@@ -437,6 +466,7 @@ class TextualInversionTrainer:
                         call_cb("on_progress", global_step, self.args.max_train_steps)
 
                         actual_loss = loss.item() * self.args.gradient_accumulation_steps
+                        current_lr = self.lr_scheduler.get_last_lr()[0]
                         call_cb("on_loss", global_step, actual_loss)
 
                         if self.args.early_stopping_patience > 0:
@@ -458,7 +488,7 @@ class TextualInversionTrainer:
                                 break
 
                         if global_step % self.args.logging_steps == 0:
-                            msg = f"Step {global_step}: loss={(loss.item() * self.args.gradient_accumulation_steps):.6f}"
+                            msg = f"Step {global_step}: loss={actual_loss:.6f}, lr={current_lr:.8f}"
                             call_cb("on_log", msg, "info")
                             if "on_log" not in callbacks:
                                 logging.info(msg)
@@ -500,10 +530,16 @@ def main():
     parser.add_argument("--pretrained_model_name_or_path", type=str, default="runwayml/stable-diffusion-v1-5", help="Stable Diffusion 1.5 model")
     parser.add_argument("--placeholder_token", type=str, required=True, help="Token to train, e.g. <my_token>")
     parser.add_argument("--initializer_token", type=str, default=None, help="Optional token to initialize from")
+
     parser.add_argument("--learning_rate", type=float, default=5e-4)
     parser.add_argument("--weight_decay", type=float, default=1e-2)
+    parser.add_argument("--adam_beta1", type=float, default=0.9)
+    parser.add_argument("--adam_beta2", type=float, default=0.999)
+    parser.add_argument("--adam_epsilon", type=float, default=1e-8)
+
     parser.add_argument("--train_batch_size", type=int, default=4)
-    parser.add_argument("--max_train_steps", type=int, default=1000)
+    parser.add_argument("--max_train_steps", type=int, default=1000, help="If <= 0, derived from num_train_epochs")
+    parser.add_argument("--num_train_epochs", type=int, default=None, help="Used when max_train_steps is <= 0 or not set")
     parser.add_argument("--gradient_accumulation_steps", type=int, default=1)
     parser.add_argument("--max_grad_norm", type=float, default=1.0)
     parser.add_argument("--early_stopping_patience", type=int, default=0)
@@ -513,10 +549,16 @@ def main():
     parser.add_argument("--center_crop", action="store_true")
     parser.add_argument("--disable_placeholder_injection", action="store_true")
     parser.add_argument("--caption_prefix", type=str, default="a photo of")
+    parser.add_argument("--repeats", type=int, default=100, help="How many times to repeat the dataset")
 
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--num_workers", type=int, default=2, help="Dataloader workers")
     parser.add_argument("--mixed_precision", type=str, default="fp16", choices=["no", "fp16", "bf16"])
+
+    parser.add_argument("--lr_scheduler", type=str, default="constant_with_warmup",
+                        choices=["linear", "cosine", "cosine_with_restarts", "polynomial", "constant", "constant_with_warmup"])
+    parser.add_argument("--lr_warmup_steps", type=int, default=100)
+    parser.add_argument("--lr_num_cycles", type=int, default=1)
 
     parser.add_argument("--logging_steps", type=int, default=10)
     parser.add_argument("--save_steps", type=int, default=200)
@@ -537,6 +579,7 @@ def main():
 
     trainer = TextualInversionTrainer(args)
     trainer.train()
+
 
 if __name__ == "__main__":
     main()
