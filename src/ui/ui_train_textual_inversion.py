@@ -1,4 +1,5 @@
 import os
+import json
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from types import SimpleNamespace
@@ -108,6 +109,7 @@ class TextualInversionTrainingUI:
         self.stop_button = ttk.Button(button_frame, text="Stop Training", command=self.stop_training)
         self.stop_button.pack(side=tk.LEFT, padx=5)
 
+        ttk.Button(button_frame, text="Load Settings JSON", command=self.load_settings_from_json).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Reset", command=self.reset_all).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window).pack(side=tk.LEFT, padx=5)
         ttk.Button(button_frame, text="Exit", command=self.on_main_window_close).pack(side=tk.LEFT, padx=5)
@@ -170,6 +172,106 @@ class TextualInversionTrainingUI:
             self.root.after(200, self._poll_runner_finished)
         else:
             self.start_button.config(state=tk.NORMAL)
+
+    def _apply_settings_dict(self, settings: dict):
+        field_map = {
+            "dataset_dir": self.dataset_folder_var,
+            "output_dir": self.output_dir_var,
+            "pretrained_model_name_or_path": self.pretrained_model_var,
+            "placeholder_token": self.placeholder_token_var,
+            "initializer_token": self.initializer_token_var,
+
+            "learning_rate": self.learning_rate_var,
+            "train_batch_size": self.train_batch_size_var,
+            "max_train_steps": self.max_train_steps_var,
+            "num_train_epochs": self.num_train_epochs_var,
+            "early_stopping_patience": self.early_stopping_patience_var,
+            "early_stopping_min_delta": self.early_stopping_min_delta_var,
+            "seed": self.seed_var,
+            "num_workers": self.num_workers_var,
+
+            "weight_decay": self.weight_decay_var,
+            "adam_beta1": self.adam_beta1_var,
+            "adam_beta2": self.adam_beta2_var,
+            "adam_epsilon": self.adam_epsilon_var,
+
+            "gradient_accumulation_steps": self.gradient_accumulation_steps_var,
+            "max_grad_norm": self.max_grad_norm_var,
+
+            "resolution": self.resolution_var,
+            "center_crop": self.center_crop_var,
+            "disable_placeholder_injection": self.disable_placeholder_injection_var,
+            "caption_prefix": self.caption_prefix_var,
+            "repeats": self.repeats_var,
+
+            "mixed_precision": self.mixed_precision_var,
+
+            "lr_scheduler": self.lr_scheduler_var,
+            "lr_warmup_steps": self.lr_warmup_steps_var,
+            "lr_num_cycles": self.lr_num_cycles_var,
+
+            "logging_steps": self.logging_steps_var,
+            "save_steps": self.save_steps_var,
+            "preview_steps": self.preview_steps_var,
+
+            "preview_prompt": self.preview_prompt_var,
+            "preview_inference_steps": self.preview_inference_steps_var,
+            "preview_guidance_scale": self.preview_guidance_scale_var,
+
+            "validation_samples_to_check": self.validation_samples_to_check_var,
+
+            "enable_attention_slicing": self.enable_attention_slicing_var,
+            "enable_vae_slicing": self.enable_vae_slicing_var,
+            "enable_vae_tiling": self.enable_vae_tiling_var,
+            "enable_xformers": self.enable_xformers_var,
+        }
+
+        for key, var in field_map.items():
+            if key not in settings:
+                continue
+
+            value = settings[key]
+
+            # Normalize nulls for string vars
+            if isinstance(var, tk.StringVar):
+                var.set("" if value is None else str(value))
+            elif isinstance(var, tk.BooleanVar):
+                var.set(bool(value))
+            elif isinstance(var, tk.IntVar):
+                if value is None or value == "":
+                    continue
+                var.set(int(value))
+            elif isinstance(var, tk.DoubleVar):
+                if value is None or value == "":
+                    continue
+                var.set(float(value))
+            else:
+                var.set(value)
+
+    def load_settings_from_json(self):
+        file_path = filedialog.askopenfilename(
+            title="Load Settings JSON",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+        )
+        if not file_path:
+            return
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                settings = json.load(f)
+        except Exception as e:
+            messagebox.showerror("Load Error", f"Could not load JSON file.\n\nError: {e}")
+            return
+
+        if not isinstance(settings, dict):
+            messagebox.showerror("Invalid JSON", "The JSON root must be an object/dictionary.")
+            return
+
+        try:
+            self._apply_settings_dict(settings)
+            messagebox.showinfo("Settings Loaded", f"Settings loaded successfully from:\n{file_path}")
+        except Exception as e:
+            messagebox.showerror("Apply Error", f"Could not apply settings.\n\nError: {e}")
 
     def setup_ui(self):
         self.main_frame = ttk.Frame(self.root, padding="10")
