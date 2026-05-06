@@ -323,24 +323,6 @@ class TextualInversionDataPreparationUI:
         )
         self.caption_max_image_size_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
 
-        self.caption_face_only_check = ttk.Checkbutton(
-            step5_frame,
-            text="Face Only Captioning",
-            variable=self.caption_face_only_var
-        )
-        self.caption_face_only_check.grid(row=4, column=0, sticky=tk.W, padx=5, pady=2)
-
-        self.caption_face_expand_label = ttk.Label(step5_frame, text="Face Expand:")
-        self.caption_face_expand_label.grid(row=5, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-
-        self.caption_face_expand_menu = ttk.Combobox(
-            step5_frame,
-            textvariable=self.caption_face_expand_var,
-            state="readonly",
-            values=["0.15", "0.25", "0.35", "0.50", "0.75", "1.0"]
-        )
-        self.caption_face_expand_menu.grid(row=5, column=1, sticky=tk.W, padx=5, pady=2)
-
         # Only last column stretches, so others stay left-aligned
         step5_frame.grid_columnconfigure(1, weight=1)
 
@@ -358,9 +340,6 @@ class TextualInversionDataPreparationUI:
                 self.caption_model_menu.grid()
                 self.caption_max_image_size_label.grid()
                 self.caption_max_image_size_menu.grid()
-                self.caption_face_only_check.grid()
-                self.caption_face_expand_label.grid()
-                self.caption_face_expand_menu.grid()
             else:
                 self.caption_mode_label.grid_remove()
                 self.caption_mode_menu.grid_remove()
@@ -368,9 +347,6 @@ class TextualInversionDataPreparationUI:
                 self.caption_model_menu.grid_remove()
                 self.caption_max_image_size_label.grid_remove()
                 self.caption_max_image_size_menu.grid_remove()
-                self.caption_face_only_check.grid_remove()
-                self.caption_face_expand_label.grid_remove()
-                self.caption_face_expand_menu.grid_remove()
 
         self.caption_enabled_var.trace_add('write', lambda *_: update_status_5())
         update_status_5()
@@ -437,8 +413,6 @@ class TextualInversionDataPreparationUI:
                 step4_mode = self.caption_mode_var.get() if self.caption_enabled_var.get() else "concise"
                 step4_model = self.caption_model_var.get() if self.caption_enabled_var.get() else "blip-base"
                 step4_max_image_size = int(self.caption_max_image_size_var.get()) if self.caption_enabled_var.get() else 1024
-                step4_face_only = self.caption_face_only_var.get() if self.caption_enabled_var.get() else False
-                step4_face_expand = float(self.caption_face_expand_var.get()) if self.caption_enabled_var.get() else 0.35
 
                 processor = DataPreparationPipeline(
                     step2_variant=step2_variant,
@@ -450,8 +424,6 @@ class TextualInversionDataPreparationUI:
                     step4_mode=step4_mode,
                     step4_model=step4_model,
                     step4_max_image_size=step4_max_image_size,
-                    step4_face_only=step4_face_only,
-                    step4_face_expand=step4_face_expand
                 )
 
                 # Dynamically select steps based on enabled UI variables
@@ -507,8 +479,6 @@ class TextualInversionDataPreparationUI:
         self.caption_mode_var.set("concise")
         self.caption_model_var.set("blip-base")
         self.caption_max_image_size_var.set("1024")
-        self.caption_face_only_var.set(False)
-        self.caption_face_expand_var.set("0.35")
 
         # Reset dataset folder selection and entry
         self.dataset_folder = None
