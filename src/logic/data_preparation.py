@@ -19,12 +19,18 @@ class DataPreparationPipeline:
     Step 2 detection targets:
         - 'body_or_face'
         - 'face_only'
+
+    Step 2 crop types:
+        - 'square'
+        - 'square_expand'
+        - 'maxspace'
     """
 
     def __init__(
         self,
         step2_variant: str = "simple",
         step2_crop_type: str = "square",
+        step2_expand_ratio: float = 1.4,
         step2_model_body: str = "yolov8n",
         step2_model_face: str = "dlib",
         step2_detection_target: str = "body_or_face",
@@ -46,9 +52,17 @@ class DataPreparationPipeline:
         if step2_detection_target not in {"body_or_face", "face_only"}:
             raise ValueError("step2_detection_target must be 'body_or_face' or 'face_only'")
 
+        valid_crop_types = {"square", "square_expand", "maxspace"}
+        if step2_crop_type not in valid_crop_types:
+            raise ValueError(f"step2_crop_type must be one of {sorted(valid_crop_types)}")
+
+        if step2_expand_ratio < 1.0:
+            raise ValueError("step2_expand_ratio must be >= 1.0")
+
         step2_func, step2_kwargs = self._build_step2(
             step2_variant=step2_variant,
             step2_crop_type=step2_crop_type,
+            step2_expand_ratio=step2_expand_ratio,
             step2_model_body=step2_model_body,
             step2_model_face=step2_model_face,
             step2_detection_target=step2_detection_target,
@@ -95,6 +109,7 @@ class DataPreparationPipeline:
     def _build_step2(
         step2_variant: str,
         step2_crop_type: str,
+        step2_expand_ratio: float,
         step2_model_body: str,
         step2_model_face: str,
         step2_detection_target: str,
@@ -105,6 +120,7 @@ class DataPreparationPipeline:
             cropper = step2_script.BodyFaceCropper(
                 crop_type=step2_crop_type,
                 detection_target=step2_detection_target,
+                expand_ratio=step2_expand_ratio,
             )
             return cropper.process_images, {}
 
@@ -115,6 +131,7 @@ class DataPreparationPipeline:
                 model_body=step2_model_body,
                 model_face=step2_model_face,
                 detection_target=step2_detection_target,
+                expand_ratio=step2_expand_ratio,
             )
             return cropper.process_images, {"crop_type": step2_crop_type}
 
