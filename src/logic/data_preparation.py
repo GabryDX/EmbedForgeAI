@@ -14,8 +14,6 @@ class DataPreparationPipeline:
     Step 2 supports selecting detection mode:
         - 'body_or_face'
         - 'face_only'
-
-    Step 4 supports optional face-only caption generation.
     """
 
     def __init__(
@@ -29,8 +27,6 @@ class DataPreparationPipeline:
         step4_mode: str = "concise",
         step4_model: str = "blip-base",
         step4_max_image_size: int = 1024,
-        step4_face_only: bool = False,
-        step4_face_expand: float = 0.35,
     ):
         from src.logic import (
             step1_square_padding,
@@ -71,8 +67,6 @@ class DataPreparationPipeline:
                     "mode": step4_mode,
                     "model_name": step4_model,
                     "max_image_size": step4_max_image_size,
-                    "face_only": step4_face_only,
-                    "face_expand": step4_face_expand,
                 },
             ),
         ]
@@ -140,8 +134,6 @@ if __name__ == "__main__":
         step2_model_body="yolov8n",
         step2_model_face="dlib",
         step2_detection_target="face_only",  # or "body_or_face"
-        step4_face_only=True,                # Enable face-only captioning
-        step4_face_expand=0.35               # Optional crop expansion around face
     )
 
     # Example: Run all steps
