@@ -469,9 +469,13 @@ class TextualInversionDataPreparationUI:
                     messagebox.showwarning("Warning", "No steps are enabled. Please enable at least one step.")
                     return
 
+                output_path = self.dataset_folder + "_processed"
+                if self.face_body_enabled_var.get() and self.detection_target_var.get() == "face_only":
+                    output_path += "_face"
+
                 processor.run(
                     input_path=self.dataset_folder,
-                    output_path=self.dataset_folder + "_processed",
+                    output_path=output_path,
                     steps_to_run=steps_to_run
                 )
                 messagebox.showinfo("Success", "Processing completed successfully!")
