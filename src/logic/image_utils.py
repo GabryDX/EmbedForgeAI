@@ -67,6 +67,39 @@ def square_crop(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image
     bottom = min(top + size, img.height)
     return img.crop((left, top, right, bottom))
 
+def square_crop_expand(img: Image.Image, x: int, y: int, w: int, h: int, expand_ratio: float = 1.4) -> Image.Image:
+    """
+    Crop a moderately expanded square region centered on the bounding box (x, y, w, h).
+
+    This is an intermediate crop between square_crop() and square_crop_max_space():
+    - larger than the tight square crop
+    - smaller than the maximum available centered square
+
+    Args:
+        img: Input image.
+        x, y, w, h: Bounding box coordinates and size.
+        expand_ratio: Multiplier applied to the base square size.
+
+    Returns:
+        Cropped square image.
+    """
+    base_size = max(w, h)
+    cx, cy = x + w // 2, y + h // 2
+
+    target_size = int(base_size * expand_ratio)
+
+    max_half_size = min(cx, img.width - cx, cy, img.height - cy)
+    max_size = int(max_half_size * 2)
+
+    size = min(target_size, max_size)
+
+    left = int(cx - size // 2)
+    top = int(cy - size // 2)
+    right = left + size
+    bottom = top + size
+
+    return img.crop((left, top, right, bottom))
+
 def square_crop_max_space(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image:
     """
     Crop the largest square centered on the bounding box (x, y, w, h) that fits in the image.

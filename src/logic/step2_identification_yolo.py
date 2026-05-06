@@ -5,7 +5,14 @@ import dlib
 import os
 from typing import Optional, Tuple, List
 from ultralytics import YOLO
-from .image_utils import is_image_file, read_images_from_folder, save_images_to_folder, square_crop, square_crop_max_space
+from .image_utils import (
+    is_image_file,
+    read_images_from_folder,
+    save_images_to_folder,
+    square_crop,
+    square_crop_expand,
+    square_crop_max_space,
+)
 
 
 class YoloFaceBodyCropper:
@@ -13,14 +20,19 @@ class YoloFaceBodyCropper:
         self,
         model_body: str = 'yolov8n',
         model_face: str = 'dlib',
-        detection_target: str = 'body_or_face'
+        detection_target: str = 'body_or_face',
+        expand_ratio: float = 1.4,
     ):
         self.model_body = model_body
         self.model_face = model_face.lower()
         self.detection_target = detection_target.lower()
+        self.expand_ratio = float(expand_ratio)
 
         if self.detection_target not in ['body_or_face', 'face_only']:
             raise ValueError("detection_target must be 'body_or_face' or 'face_only'")
+
+        if self.expand_ratio < 1.0:
+            raise ValueError("expand_ratio must be >= 1.0")
 
         # Only load person model if body detection is enabled
         self.person_model = None
@@ -105,7 +117,7 @@ class YoloFaceBodyCropper:
             print(f"Unknown face detector type: {self.face_detector_type}")
             return None
 
-    def process_pil_image(self, pil_image: Image.Image, basename: str, crop_type: str = 'both') -> List[Tuple[str, Image.Image]]:
+    def process_pil_image(self, pil_image: Image.Image, basename: str, crop_type: str = 'square') -> List[Tuple[str, Image.Image]]:
         name, ext = os.path.splitext(basename)
         detection = None
 
@@ -126,18 +138,26 @@ class YoloFaceBodyCropper:
         x, y, w, h = detection
 
         crops: List[Tuple[str, Image.Image]] = []
-        if crop_type in ['square', 'both']:
+        if crop_type == 'square':
             crops.append((f"{name}_square_crop{ext}", square_crop(pil_image, x, y, w, h)))
-        if crop_type in ['maxspace', 'both']:
+        elif crop_type == 'square_expand':
+            crops.append((
+                f"{name}_square_crop_expand{ext}",
+                square_crop_expand(pil_image, x, y, w, h, expand_ratio=self.expand_ratio)
+            ))
+        elif crop_type == 'maxspace':
             crops.append((f"{name}_square_crop_max{ext}", square_crop_max_space(pil_image, x, y, w, h)))
+        else:
+            raise ValueError("crop_type must be 'square', 'square_expand', or 'maxspace'")
+
         return crops
 
-    def process_images(self, images: List[Tuple[str, Image.Image]], crop_type: str = 'both') -> List[Tuple[str, Image.Image]]:
+    def process_images(self, images: List[Tuple[str, Image.Image]], crop_type: str = 'square') -> List[Tuple[str, Image.Image]]:
         """
         Process a list of images and return a list of cropped images.
         Args:
             images: List of (filename, PIL.Image) tuples.
-            crop_type: Crop type to use ('square', 'maxspace', or 'both').
+            crop_type: Crop type to use ('square', 'square_expand', or 'maxspace').
         Returns:
             List of (output_filename, cropped PIL.Image) tuples.
         """
@@ -147,7 +167,7 @@ class YoloFaceBodyCropper:
             results.extend(crops)
         return results
 
-    def process(self, input_path: str, crop_type: str = 'both', output_folder: Optional[str] = None) -> None:
+    def process(self, input_path: str, crop_type: str = 'square', output_folder: Optional[str] = None) -> None:
         """
         Read images from input_path, process them, and save cropped images to output_folder.
         """
@@ -172,16 +192,18 @@ class YoloFaceBodyCropper:
 
 def main_pil(
     input_path: str,
-    crop_type: str = 'both',
+    crop_type: str = 'square',
     model_body: str = 'yolov8n',
     model_face: str = 'dlib',
     output_folder: Optional[str] = None,
-    detection_target: str = 'body_or_face'
+    detection_target: str = 'body_or_face',
+    expand_ratio: float = 1.4,
 ) -> None:
     cropper = YoloFaceBodyCropper(
         model_body=model_body,
         model_face=model_face,
-        detection_target=detection_target
+        detection_target=detection_target,
+        expand_ratio=expand_ratio,
     )
     cropper.process(input_path, crop_type=crop_type, output_folder=output_folder)
 
@@ -192,8 +214,18 @@ if __name__ == '__main__':
         description="Square crop faces or bodies in images (YOLO & Dlib/MTCNN/YOLO-face) using PIL and image_utils."
     )
     parser.add_argument('input', help="Input image file or folder")
-    parser.add_argument('--crop-type', choices=['square', 'maxspace', 'both'], default='both',
-                        help="Choose crop type: 'square', 'maxspace', or 'both' (default: both)")
+    parser.add_argument(
+        '--crop-type',
+        choices=['square', 'square_expand', 'maxspace'],
+        default='square',
+        help="Choose crop type: 'square', 'square_expand', or 'maxspace' (default: square)"
+    )
+    parser.add_argument(
+        '--expand-ratio',
+        type=float,
+        default=1.4,
+        help="Expansion ratio for square_expand (default: 1.4)"
+    )
     parser.add_argument('--model-body', default='yolov8n',
                         help="YOLO model variant for body detection (default: yolov8n)")
     parser.add_argument('--model-face', default='dlib',
@@ -210,5 +242,6 @@ if __name__ == '__main__':
         model_body=args.model_body,
         model_face=args.model_face,
         output_folder=args.output_folder,
-        detection_target=args.detection_target
+        detection_target=args.detection_target,
+        expand_ratio=args.expand_ratio,
     )

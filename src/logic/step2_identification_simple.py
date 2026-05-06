@@ -2,25 +2,44 @@ import cv2
 import numpy as np
 from typing import Optional, Tuple, List
 from PIL import Image
-from .image_utils import read_images_from_folder, save_images_to_folder, square_crop, square_crop_max_space
+from .image_utils import (
+    read_images_from_folder,
+    save_images_to_folder,
+    square_crop,
+    square_crop_expand,
+    square_crop_max_space,
+)
 
 
 class BodyFaceCropper:
-    def __init__(self, crop_type: str = 'both', detection_target: str = 'body_or_face'):
+    def __init__(
+        self,
+        crop_type: str = 'square',
+        detection_target: str = 'body_or_face',
+        expand_ratio: float = 1.4,
+    ):
         """
         Initialize the BodyFaceCropper.
 
         Args:
-            crop_type (str): Type of crop to perform. Options are 'square', 'maxspace', or 'both'.
+            crop_type (str): Type of crop to perform.
+                Options are 'square', 'square_expand', or 'maxspace'.
             detection_target (str): Detection mode. Options:
                 - 'body_or_face': try body first, then face
                 - 'face_only': skip body detection and detect face only
         """
         self.crop_type = crop_type
         self.detection_target = detection_target.lower()
+        self.expand_ratio = float(expand_ratio)
+
+        if self.crop_type not in ('square', 'square_expand', 'maxspace'):
+            raise ValueError("crop_type must be 'square', 'square_expand', or 'maxspace'")
 
         if self.detection_target not in ('body_or_face', 'face_only'):
             raise ValueError("detection_target must be 'body_or_face' or 'face_only'")
+
+        if self.expand_ratio < 1.0:
+            raise ValueError("expand_ratio must be >= 1.0")
 
     @staticmethod
     def detect_body_face(
@@ -94,12 +113,16 @@ class BodyFaceCropper:
         print(f"{det_type.capitalize()} detected in {fname}")
 
         crops = []
-        if self.crop_type in ('square', 'both'):
+        if self.crop_type == 'square':
             crop = square_crop(img, x, y, w, h)
             crops.append((f"{name}_square_crop{ext}", crop))
-        if self.crop_type in ('maxspace', 'both'):
+        elif self.crop_type == 'square_expand':
+            crop = square_crop_expand(img, x, y, w, h, expand_ratio=self.expand_ratio)
+            crops.append((f"{name}_square_crop_expand{ext}", crop))
+        elif self.crop_type == 'maxspace':
             crop_max = square_crop_max_space(img, x, y, w, h)
             crops.append((f"{name}_square_crop_max{ext}", crop_max))
+
         return crops
 
     def process_images(self, images: List[Tuple[str, Image.Image]]) -> List[Tuple[str, Image.Image]]:
@@ -150,14 +173,20 @@ if __name__ == '__main__':
     import argparse
 
     parser = argparse.ArgumentParser(
-        description="Detect and crop faces or bodies in images using square or max-space cropping."
+        description="Detect and crop faces or bodies in images using square, expanded square, or max-space cropping."
     )
     parser.add_argument('input', help="Input image file or folder")
     parser.add_argument(
         '--crop-type',
-        choices=['square', 'maxspace', 'both'],
-        default='both',
-        help="Crop type: 'square' for bounding box, 'maxspace' for largest possible square, or 'both' (default: both)"
+        choices=['square', 'square_expand', 'maxspace'],
+        default='square',
+        help="Crop type: 'square' for tight square crop, 'square_expand' for a moderately expanded crop, or 'maxspace' for the largest possible centered square"
+    )
+    parser.add_argument(
+        '--expand-ratio',
+        type=float,
+        default=1.4,
+        help="Expansion ratio for square_expand (default: 1.4)"
     )
     parser.add_argument(
         '--detection-target',
@@ -169,6 +198,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     cropper = BodyFaceCropper(
         crop_type=args.crop_type,
-        detection_target=args.detection_target
+        detection_target=args.detection_target,
+        expand_ratio=args.expand_ratio,
     )
     cropper.run(args.input)

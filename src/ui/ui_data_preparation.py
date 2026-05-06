@@ -47,31 +47,19 @@ class TextualInversionDataPreparationUI:
         self.dataset_folder_var = tk.StringVar()
         self.output_folder_var = tk.StringVar()
 
-        self.dataset_folder_entry = ttk.Entry(
-            setup_frame,
-            textvariable=self.dataset_folder_var,
-            width=60,
-        )
+        self.dataset_folder_entry = ttk.Entry(setup_frame, textvariable=self.dataset_folder_var, width=60)
         self.dataset_folder_entry.grid(row=0, column=0, sticky=(tk.W, tk.E), padx=(0, 10), pady=3)
 
-        ttk.Button(
-            setup_frame,
-            text="Select Dataset Folder",
-            command=self.select_dataset_folder,
-        ).grid(row=0, column=1, padx=(0, 5), pady=3)
-
-        self.output_folder_entry = ttk.Entry(
-            setup_frame,
-            textvariable=self.output_folder_var,
-            width=60,
+        ttk.Button(setup_frame, text="Select Dataset Folder", command=self.select_dataset_folder).grid(
+            row=0, column=1, padx=(0, 5), pady=3
         )
+
+        self.output_folder_entry = ttk.Entry(setup_frame, textvariable=self.output_folder_var, width=60)
         self.output_folder_entry.grid(row=1, column=0, sticky=(tk.W, tk.E), padx=(0, 10), pady=3)
 
-        ttk.Button(
-            setup_frame,
-            text="Select Output Folder",
-            command=self.select_output_folder,
-        ).grid(row=1, column=1, padx=(0, 5), pady=3)
+        ttk.Button(setup_frame, text="Select Output Folder", command=self.select_output_folder).grid(
+            row=1, column=1, padx=(0, 5), pady=3
+        )
 
         ttk.Label(
             setup_frame,
@@ -85,11 +73,9 @@ class TextualInversionDataPreparationUI:
         step2_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
         step2_frame.grid_columnconfigure(1, weight=1)
 
-        ttk.Checkbutton(
-            step2_frame,
-            text="Enable Square Padding",
-            variable=self.square_padding_var,
-        ).grid(row=0, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(step2_frame, text="Enable Square Padding", variable=self.square_padding_var).grid(
+            row=0, column=0, sticky=tk.W, padx=5
+        )
 
         self.status_step_2 = ttk.Label(step2_frame)
         self.status_step_2.grid(row=0, column=2, sticky=tk.E, padx=10)
@@ -128,12 +114,29 @@ class TextualInversionDataPreparationUI:
             step3_frame,
             textvariable=self.crop_type_var,
             state="readonly",
-            values=["square", "maxspace", "both"],
+            values=["square", "square_expand", "maxspace"],
         )
         self.crop_type_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
 
+        self.expand_ratio_label = ttk.Label(step3_frame, text="Expand Ratio:")
+        self.expand_ratio_var = tk.DoubleVar(value=1.4)
+        self.expand_ratio_scale = ttk.Scale(
+            step3_frame,
+            from_=1.0,
+            to=2.0,
+            variable=self.expand_ratio_var,
+            orient=tk.HORIZONTAL,
+            length=180,
+        )
+        self.expand_ratio_value_label = ttk.Label(step3_frame, text="1.4")
+
+        def update_expand_ratio_label(*_):
+            self.expand_ratio_value_label.config(text=f"{self.expand_ratio_var.get():.1f}")
+
+        self.expand_ratio_var.trace_add("write", lambda *_: update_expand_ratio_label())
+
         self.detection_target_label = ttk.Label(step3_frame, text="Detection Target:")
-        self.detection_target_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        self.detection_target_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
 
         self.detection_target_var = tk.StringVar(value="body_or_face")
         self.detection_target_menu = ttk.Combobox(
@@ -142,10 +145,10 @@ class TextualInversionDataPreparationUI:
             state="readonly",
             values=["body_or_face", "face_only"],
         )
-        self.detection_target_menu.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+        self.detection_target_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
 
         self.method_label = ttk.Label(step3_frame, text="Method:")
-        self.method_label.grid(row=3, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        self.method_label.grid(row=4, column=0, sticky=tk.W, padx=(0, 5), pady=2)
 
         self.method_var = tk.StringVar(value="simple")
         self.method_menu = ttk.Combobox(
@@ -154,7 +157,7 @@ class TextualInversionDataPreparationUI:
             state="readonly",
             values=["simple", "yolo"],
         )
-        self.method_menu.grid(row=3, column=1, sticky=tk.W, padx=5, pady=2)
+        self.method_menu.grid(row=4, column=1, sticky=tk.W, padx=5, pady=2)
 
         self.body_model_var = tk.StringVar(value="yolov8n")
         self.face_model_var = tk.StringVar(value="yolov8n-face-lindevs")
@@ -185,12 +188,12 @@ class TextualInversionDataPreparationUI:
             show_yolo = self.method_var.get() == "yolo" and self.face_body_enabled_var.get()
 
             if show_yolo:
-                self.face_label.grid(row=5, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-                self.face_model_menu.grid(row=5, column=1, sticky=tk.W, padx=5, pady=2)
+                self.face_label.grid(row=6, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+                self.face_model_menu.grid(row=6, column=1, sticky=tk.W, padx=5, pady=2)
 
                 if self.detection_target_var.get() == "body_or_face":
-                    self.body_label.grid(row=4, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-                    self.body_model_menu.grid(row=4, column=1, sticky=tk.W, padx=5, pady=2)
+                    self.body_label.grid(row=5, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+                    self.body_model_menu.grid(row=5, column=1, sticky=tk.W, padx=5, pady=2)
                 else:
                     self.body_label.grid_remove()
                     self.body_model_menu.grid_remove()
@@ -199,6 +202,17 @@ class TextualInversionDataPreparationUI:
                 self.body_model_menu.grid_remove()
                 self.face_label.grid_remove()
                 self.face_model_menu.grid_remove()
+
+        def update_expand_ratio_visibility(*_):
+            show = self.face_body_enabled_var.get() and self.crop_type_var.get() == "square_expand"
+            if show:
+                self.expand_ratio_label.grid(row=2, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+                self.expand_ratio_scale.grid(row=2, column=1, sticky=tk.W, padx=5, pady=2)
+                self.expand_ratio_value_label.grid(row=2, column=2, sticky=tk.W, padx=5, pady=2)
+            else:
+                self.expand_ratio_label.grid_remove()
+                self.expand_ratio_scale.grid_remove()
+                self.expand_ratio_value_label.grid_remove()
 
         def update_step3_fields(*_):
             enabled = self.face_body_enabled_var.get()
@@ -223,12 +237,15 @@ class TextualInversionDataPreparationUI:
                 for widget in widgets:
                     widget.grid_remove()
 
+            update_expand_ratio_visibility()
             update_yolo_dropdowns()
 
         self.detection_target_var.trace_add("write", lambda *_: update_yolo_dropdowns())
         self.method_var.trace_add("write", lambda *_: update_yolo_dropdowns())
         self.face_body_enabled_var.trace_add("write", lambda *_: update_step3_fields())
+        self.crop_type_var.trace_add("write", lambda *_: update_expand_ratio_visibility())
 
+        update_expand_ratio_label()
         update_step3_fields()
 
     def _setup_step4(self):
@@ -238,11 +255,9 @@ class TextualInversionDataPreparationUI:
         step4_frame.grid(row=4, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
         step4_frame.grid_columnconfigure(1, weight=1)
 
-        ttk.Checkbutton(
-            step4_frame,
-            text="Enable Normalization",
-            variable=self.normalization_enabled_var,
-        ).grid(row=0, column=0, sticky=tk.W, padx=5, pady=2)
+        ttk.Checkbutton(step4_frame, text="Enable Normalization", variable=self.normalization_enabled_var).grid(
+            row=0, column=0, sticky=tk.W, padx=5, pady=2
+        )
 
         self.status_step_4 = ttk.Label(step4_frame)
         self.status_step_4.grid(row=0, column=2, sticky=tk.E, padx=10)
@@ -355,30 +370,19 @@ class TextualInversionDataPreparationUI:
         self.caption_replace_enabled_check.grid(row=5, column=0, columnspan=2, sticky=tk.W, padx=5, pady=(8, 2))
 
         self.caption_replace_word_label = ttk.Label(step5_frame, text="Word to replace:")
-        self.caption_replace_word_label.grid(row=6, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-
-        self.caption_replace_word_entry = ttk.Entry(
-            step5_frame,
-            textvariable=self.caption_replace_word_var,
-            width=30,
-        )
-        self.caption_replace_word_entry.grid(row=6, column=1, sticky=(tk.W, tk.E), padx=5, pady=2)
-
+        self.caption_replace_word_entry = ttk.Entry(step5_frame, textvariable=self.caption_replace_word_var, width=30)
         self.caption_replace_token_label = ttk.Label(step5_frame, text="Custom token:")
-        self.caption_replace_token_label.grid(row=7, column=0, sticky=tk.W, padx=(0, 5), pady=2)
-
-        self.caption_replace_token_entry = ttk.Entry(
-            step5_frame,
-            textvariable=self.caption_replace_token_var,
-            width=30,
-        )
-        self.caption_replace_token_entry.grid(row=7, column=1, sticky=(tk.W, tk.E), padx=5, pady=2)
-
+        self.caption_replace_token_entry = ttk.Entry(step5_frame, textvariable=self.caption_replace_token_var, width=30)
         self.caption_replace_case_sensitive_check = ttk.Checkbutton(
             step5_frame,
             text="Case sensitive replacement",
             variable=self.caption_replace_case_sensitive_var,
         )
+
+        self.caption_replace_word_label.grid(row=6, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        self.caption_replace_word_entry.grid(row=6, column=1, sticky=(tk.W, tk.E), padx=5, pady=2)
+        self.caption_replace_token_label.grid(row=7, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        self.caption_replace_token_entry.grid(row=7, column=1, sticky=(tk.W, tk.E), padx=5, pady=2)
         self.caption_replace_case_sensitive_check.grid(row=8, column=0, columnspan=2, sticky=tk.W, padx=5, pady=2)
 
         def update_replace_fields(*_):
@@ -510,6 +514,7 @@ class TextualInversionDataPreparationUI:
         return {
             "step2_variant": step2_variant,
             "step2_crop_type": self.crop_type_var.get() if step2_enabled else "square",
+            "step2_expand_ratio": round(self.expand_ratio_var.get(), 1) if step2_enabled else 1.4,
             "step2_model_body": self.body_model_var.get() if step2_variant == "yolo" else "yolov8n",
             "step2_model_face": self.face_model_var.get() if step2_variant == "yolo" else "dlib",
             "step2_detection_target": self.detection_target_var.get() if step2_enabled else "body_or_face",
@@ -589,6 +594,7 @@ class TextualInversionDataPreparationUI:
         self.caption_skip_existing_var.set(True)
 
         self.crop_type_var.set("square")
+        self.expand_ratio_var.set(1.4)
         self.method_var.set("simple")
         self.body_model_var.set("yolov8n")
         self.face_model_var.set("yolov8n-face-lindevs")
