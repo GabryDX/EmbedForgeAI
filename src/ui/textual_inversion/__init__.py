@@ -1,0 +1,1 @@
+from .training_ui import TextualInversionTrainingUI

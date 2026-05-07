@@ -1,4 +1,3 @@
-
 import tkinter as tk
 from tkinter import ttk
 
@@ -13,7 +12,7 @@ def open_data_preparation_window():
     open_child_window('src.ui.ui_data_preparation', 'TextualInversionDataPreparationUI')
 
 def open_train_textual_inversion_window():
-    open_child_window('src.ui.ui_train_textual_inversion', 'TextualInversionTrainingUI')
+    open_child_window('src.ui.textual_inversion', 'TextualInversionTrainingUI')
 
 class TextualInversionUI:
     def __init__(self, root):
