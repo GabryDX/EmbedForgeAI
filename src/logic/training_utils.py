@@ -8,68 +8,143 @@ import torch
 from torch.utils.data import Dataset
 
 
-def get_lr_lambda(scheduler_name, num_warmup_steps, num_training_steps, num_cycles=1):
+def resolve_lr_values(
+    base_lr,
+    lr_start=None,
+    lr_end=None,
+    lr_warmup_start=None,
+    lr_start_factor=None,
+    lr_end_factor=None,
+    lr_warmup_start_factor=None,
+):
     """
-    Returns a learning rate lambda function for use with PyTorch learning rate schedulers.
+    Resolve learning rate configuration from either absolute values or factors.
+
+    Precedence:
+        absolute value > factor > default
+
+    Defaults:
+        start = base_lr
+        end = start
+        warmup_start = 0.0
+    """
+    if base_lr <= 0:
+        raise ValueError("base_lr must be > 0")
+
+    start = lr_start if lr_start is not None else base_lr * (
+        1.0 if lr_start_factor is None else lr_start_factor
+    )
+
+    end = lr_end if lr_end is not None else base_lr * (
+        1.0 if lr_end_factor is None else lr_end_factor
+    )
+
+    warmup_start = lr_warmup_start if lr_warmup_start is not None else base_lr * (
+        0.0 if lr_warmup_start_factor is None else lr_warmup_start_factor
+    )
+
+    return {
+        "base_lr": base_lr,
+        "start": start,
+        "end": end,
+        "warmup_start": warmup_start,
+        "start_factor": start / base_lr,
+        "end_factor": end / base_lr,
+        "warmup_start_factor": warmup_start / base_lr,
+    }
+
+
+def get_lr_lambda(
+    scheduler_name,
+    num_warmup_steps,
+    num_training_steps,
+    num_cycles=1,
+    start_factor=1.0,
+    end_factor=1.0,
+    warmup_start_factor=0.0,
+    polynomial_power=1.0,
+):
+    """
+    Returns a learning rate lambda function for use with PyTorch LambdaLR.
+
+    The lambda returns a multiplicative factor applied to the optimizer's base LR.
 
     Args:
-        scheduler_name (str): The name of the scheduler. One of:
-            "constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial".
+        scheduler_name (str): One of:
+            "constant", "constant_with_warmup", "linear", "cosine",
+            "cosine_with_restarts", "polynomial".
         num_warmup_steps (int): Number of warmup steps.
         num_training_steps (int): Total number of training steps.
-        num_cycles (int, optional): Number of cycles for cosine annealing with restarts. Default is 1.
+        num_cycles (int, optional): Number of cosine cycles for restarts.
+        start_factor (float, optional): LR multiplier at start of main schedule.
+        end_factor (float, optional): LR multiplier at end of main schedule.
+        warmup_start_factor (float, optional): LR multiplier at step 0 during warmup.
+        polynomial_power (float, optional): Power used by polynomial decay/interpolation.
 
     Returns:
-        function: A function that computes the LR multiplier for the current step.
-
-    Raises:
-        ValueError: If an unknown scheduler name is provided.
+        function: lambda(current_step) -> lr multiplier
     """
+    if num_training_steps <= 0:
+        raise ValueError("num_training_steps must be > 0")
+
+    def interpolate(start, end, progress, mode="linear"):
+        progress = min(max(progress, 0.0), 1.0)
+
+        if mode == "linear":
+            return start + (end - start) * progress
+
+        if mode == "cosine":
+            # smooth interpolation from start to end
+            t = 0.5 * (1.0 - math.cos(math.pi * progress))
+            return start + (end - start) * t
+
+        if mode == "polynomial":
+            t = progress ** polynomial_power
+            return start + (end - start) * t
+
+        raise ValueError(f"Unknown interpolation mode: {mode}")
+
     def lr_lambda(current_step: int):
-        # Handle warmup phase: linearly increase LR from 0 to 1 over warmup steps
+        # Warmup phase: interpolate from warmup_start_factor -> start_factor
         if num_warmup_steps > 0 and current_step < num_warmup_steps:
-            # During warmup, LR increases linearly from 0 to 1
-            return float(current_step) / float(max(1, num_warmup_steps))
+            warmup_progress = float(current_step) / float(max(1, num_warmup_steps))
+            return interpolate(
+                warmup_start_factor,
+                start_factor,
+                warmup_progress,
+                mode="linear",
+            )
 
-        # Constant scheduler: LR stays at base LR for all steps after warmup
+        # Constant scheduler
         if scheduler_name == "constant":
-            return 1.0
+            return start_factor
 
-        # Constant with warmup scheduler: LR stays at base LR after warmup
+        # Constant with warmup
         if scheduler_name == "constant_with_warmup":
-            return 1.0
+            return start_factor
 
-        # Calculate progress after warmup (as a value between 0 and 1)
+        # Main schedule progress after warmup
         progress = float(current_step - num_warmup_steps) / float(
             max(1, num_training_steps - num_warmup_steps)
         )
-        # Clamp progress to [0, 1]
         progress = min(max(progress, 0.0), 1.0)
 
-        # Linear scheduler: LR decreases linearly from 1 to 0 over training steps
         if scheduler_name == "linear":
-            return max(0.0, 1.0 - progress)
+            return interpolate(start_factor, end_factor, progress, mode="linear")
 
-        # Cosine scheduler: LR follows half a cosine wave from 1 to 0
         if scheduler_name == "cosine":
-            # math.cos(pi * progress) goes from 1 to -1 as progress goes from 0 to 1
-            # 0.5 * (1 + cos(...)) goes from 1 to 0
-            return 0.5 * (1.0 + math.cos(math.pi * progress))
+            return interpolate(start_factor, end_factor, progress, mode="cosine")
 
-        # Cosine with restarts scheduler: LR follows multiple cosine cycles
         if scheduler_name == "cosine_with_restarts":
-            # If progress is done, return 0
             if progress >= 1.0:
-                return 0.0
-            # Modulo progress by the number of cycles to restart cosine
-            return 0.5 * (1.0 + math.cos(math.pi * ((progress * num_cycles) % 1.0)))
+                return end_factor
 
-        # Polynomial scheduler: LR decreases polynomially (power of 1 here, so linear)
+            cycle_progress = (progress * num_cycles) % 1.0
+            return interpolate(start_factor, end_factor, cycle_progress, mode="cosine")
+
         if scheduler_name == "polynomial":
-            # (1 - progress) to the power of 1, can be changed for different decay rates
-            return max(0.0, (1.0 - progress) ** 1.0)
+            return interpolate(start_factor, end_factor, progress, mode="polynomial")
 
-        # Raise error if scheduler name is not recognized
         raise ValueError(f"Unknown lr_scheduler: {scheduler_name}")
 
     return lr_lambda
