@@ -42,6 +42,12 @@ class TextualInversionTrainer:
         set_seed(args.seed)
         os.makedirs(args.output_dir, exist_ok=True)
 
+        self.embeddings_dir = os.path.join(args.output_dir, "embeddings")
+        self.previews_dir = os.path.join(args.output_dir, "previews")
+
+        os.makedirs(self.embeddings_dir, exist_ok=True)
+        os.makedirs(self.previews_dir, exist_ok=True)
+
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         # precision setup
@@ -217,10 +223,16 @@ class TextualInversionTrainer:
 
         self._save_metadata()
 
+    def _safe_token_name(self):
+        token = self.args.placeholder_token or "token"
+        token = token.strip().strip("<>")
+        safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in token)
+        return safe or "token"
+
     def _load_pretrained_model(self):
         # Custom logic: if model id, download to model/step5 and always load from there
         model_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))),
             "models",
             "step5",
         )
@@ -334,8 +346,10 @@ class TextualInversionTrainer:
             image = image.resize((256, 256), Image.LANCZOS)
 
             # Save image to output dir
-            save_path = os.path.join(self.args.output_dir, f"preview_step_{global_step}.png")
+            os.makedirs(self.previews_dir, exist_ok=True)
+            save_path = os.path.join(self.previews_dir, f"preview_step_{global_step}.png")
             image.save(save_path)
+
             call_cb("on_image", image, global_step)
             logging.info(f"Saved preview image to {save_path}")
         except Exception as e:
@@ -345,12 +359,16 @@ class TextualInversionTrainer:
     def _save_embedding(self, global_step=None):
         learned_embedding = self.embedding_layer.weight[self.token_id].detach().cpu()
 
-        if global_step is None:
-            filename = f"learned_embeds_{self.args.placeholder_token.strip('<>')}.pt"
-        else:
-            filename = f"learned_embeds_{self.args.placeholder_token.strip('<>')}_step_{global_step}.pt"
+        token_name = self._safe_token_name()
 
-        save_path = os.path.join(self.args.output_dir, filename)
+        if global_step is None:
+            filename = f"learned_embeds_{token_name}.pt"
+        else:
+            filename = f"learned_embeds_{token_name}_step_{global_step}.pt"
+
+        os.makedirs(self.embeddings_dir, exist_ok=True)
+        save_path = os.path.join(self.embeddings_dir, filename)
+
         torch.save({self.args.placeholder_token: learned_embedding}, save_path)
         logging.info(f"Learned embedding saved to {save_path}")
         return save_path

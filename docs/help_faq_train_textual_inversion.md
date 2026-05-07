@@ -1,5 +1,21 @@
 # Textual Inversion Training - Help / FAQ
 
+## Overview
+
+This screen lets you configure and run textual inversion training for a custom placeholder token. It includes:
+
+- dataset and model selection
+- optimizer and training settings
+- learning-rate scheduler controls
+- projected learning-rate preview
+- preview image generation settings
+- logging and checkpoint controls
+- training utilities and runtime controls
+
+This document explains every field, option, and button in the UI, with practical guidance and common recommendations.
+
+---
+
 ## Step 1: Setup
 
 This section explains every field and button in the training setup panel in detail, including what it does, how to choose a value, and common recommendations.
@@ -13,9 +29,17 @@ Path to the folder containing your training images and, optionally, matching `.t
 **Expected contents:**
 - Image files representing the concept you want to teach
 - Optional caption files with the same base filename as each image
-  Example:
-  - `image01.png`
-  - `image01.txt`
+
+Example:
+- `image01.png`
+- `image01.txt`
+
+**Supported image types:**
+- `.png`
+- `.jpg`
+- `.jpeg`
+- `.webp`
+- `.bmp`
 
 **How it is used:**
 The trainer loads all supported images from this folder. If matching captions exist, they are used during training. If captions do not exist, the trainer may rely on the caption prefix or other fallback behavior depending on the script.
@@ -35,6 +59,9 @@ The trainer loads all supported images from this folder. If matching captions ex
 **Button:**
 **Browse** opens a folder picker so you can select the dataset directory.
 
+**Related note:**
+The projected LR preview can estimate total training steps from dataset size when you use epoch-based training.
+
 ---
 
 ### Output Dir
@@ -43,11 +70,11 @@ The folder where training outputs will be saved.
 
 **What gets saved there:**
 Depending on the training script, this may include:
-- Learned embedding files
-- Checkpoints
-- Preview/sample images
-- Logs
-- Intermediate saves
+- learned embedding files
+- checkpoints
+- preview/sample images
+- logs
+- intermediate saves
 
 **Best practices:**
 - Choose a writable location
@@ -115,6 +142,9 @@ If you choose a common word, the model may mix your new concept with the meaning
 - Keep it short and consistent
 - Do not reuse the same placeholder token for unrelated concepts
 
+**Important:**
+This field is required to start training.
+
 ---
 
 ### Initializer Token
@@ -145,11 +175,14 @@ A good initializer can make training faster and more stable. A poor initializer 
 - Avoid highly specific tokens unless they truly match the concept
 - If unsure, use the most general meaningful category word
 
+**Note:**
+If left blank, the UI passes `None` for this field.
+
 ---
 
 ### Learning Rate
 **What it is:**
-The optimizer learning rate.
+The optimizer base learning rate.
 
 **Default:**
 `5e-4`
@@ -159,13 +192,13 @@ This controls how quickly the embedding updates during training.
 
 **General behavior:**
 - Higher learning rate:
-  - Learns faster
-  - Can become unstable
-  - May overshoot or produce inconsistent results
+  - learns faster
+  - can become unstable
+  - may overshoot or produce inconsistent results
 - Lower learning rate:
-  - More stable
-  - Slower to learn
-  - May need more steps
+  - more stable
+  - slower to learn
+  - may need more steps
 
 **Recommendations:**
 - Start with `5e-4`
@@ -175,6 +208,9 @@ This controls how quickly the embedding updates during training.
 **Common signs to adjust it:**
 - If samples become noisy, inconsistent, or degrade quickly: lower it
 - If the token barely changes after many steps: consider slightly increasing it or increasing total training steps
+
+**Important LR note:**
+This is the **base** LR. The actual LR used during training can be modified by the scheduler, warmup, and LR start/end settings shown later in the UI.
 
 ---
 
@@ -190,13 +226,13 @@ The number of training samples processed at once.
 
 **How it affects training:**
 - Larger batch size:
-  - Uses more GPU memory
-  - Can produce smoother updates
-  - Often improves throughput
+  - uses more GPU memory
+  - can produce smoother updates
+  - often improves throughput
 - Smaller batch size:
-  - Uses less memory
-  - May be slower or noisier in optimization
-  - Useful on lower-VRAM systems
+  - uses less memory
+  - may be slower or noisier in optimization
+  - useful on lower-VRAM systems
 
 **Recommendations:**
 - Use the largest value your hardware can handle reliably
@@ -217,24 +253,79 @@ This is one of the main controls for how long the concept is learned.
 
 **General behavior:**
 - Too few steps:
-  - The concept may not be learned well
-  - Prompt results may look generic or weak
+  - the concept may not be learned well
+  - prompt results may look generic or weak
 - Too many steps:
-  - The concept may overfit
-  - Results may become too rigid, distorted, or tied too tightly to the training images
+  - the concept may overfit
+  - results may become too rigid, distorted, or tied too tightly to the training images
 
 **Recommendations:**
 - Start around `1000`
 - Increase for:
-  - Larger datasets
-  - More complex concepts
-  - Cases where the concept is underlearned
+  - larger datasets
+  - more complex concepts
+  - cases where the concept is underlearned
 - Decrease if:
-  - The concept appears overfit
-  - Sample previews look best earlier than the final checkpoint
+  - the concept appears overfit
+  - sample previews look best earlier than the final checkpoint
 
 **Best practice:**
 Use preview images and saved checkpoints to identify the best stage rather than assuming the final step is always best.
+
+**Important behavior:**
+If this is greater than `0`, it overrides epoch-based duration.
+
+---
+
+### Num Train Epochs
+**What it is:**
+The number of training epochs to run.
+
+**Default:**
+`0`
+
+**How it is used:**
+This field is used when **Max Train Steps** is less than or equal to `0`.
+
+**What an epoch means:**
+An epoch is one pass through the effective training dataset. In this UI, the effective dataset can be expanded by **Repeats**, so epoch-based duration depends on:
+- number of dataset images
+- repeats
+- batch size
+- gradient accumulation
+
+**General guidance:**
+- Leave at `0` if you prefer step-based training
+- Use a positive value if you want training duration based on epochs instead of explicit optimizer steps
+
+**Important behavior:**
+Training requires either:
+- **Max Train Steps > 0**, or
+- **Num Train Epochs > 0**
+
+If both are not set to a usable value, training will not start.
+
+---
+
+### Repeats
+**What it is:**
+A virtual dataset repetition count.
+
+**Default:**
+`100`
+
+**How it works:**
+This repeats the training samples virtually, increasing how often the dataset is seen during training without needing to duplicate files on disk.
+
+**Why it matters:**
+- Higher repeats increase the effective dataset size per epoch
+- This affects epoch-based training duration
+- It can also affect how often the concept is reinforced during training
+
+**Recommendations:**
+- Leave the default unless you have a reason to change it
+- Higher values can make very small datasets behave more like a larger repeated corpus
+- When using epoch-based training, remember that repeats significantly affect total optimizer steps
 
 ---
 
@@ -247,19 +338,19 @@ The number of consecutive optimizer update steps allowed without meaningful loss
 
 **How it works:**
 If this is set to `0`, early stopping is disabled.
-If this is set to a positive number, training monitors the loss after each optimizer step. If the loss does not improve enough for the specified number of steps in a row, training ends automatically before reaching **Max Train Steps**.
+If this is set to a positive number, training monitors the loss after each optimizer step. If the loss does not improve enough for the specified number of steps in a row, training ends automatically before reaching the planned duration.
 
 **Why it matters:**
 This helps prevent wasting time when training has plateaued and is no longer improving in a useful way.
 
 **General behavior:**
 - Higher patience:
-  - Lets training continue longer
-  - Reduces the chance of stopping too early
+  - lets training continue longer
+  - reduces the chance of stopping too early
 - Lower patience:
-  - Stops training sooner
-  - Can save time if the run has clearly plateaued
-  - May stop too early if loss is noisy
+  - stops training sooner
+  - can save time if the run has clearly plateaued
+  - may stop too early if loss is noisy
 
 **Recommendations:**
 - Use `0` to disable it
@@ -286,11 +377,11 @@ Loss often fluctuates slightly from step to step. This setting helps ignore tiny
 
 **General behavior:**
 - Lower min delta:
-  - More sensitive to small improvements
-  - Less likely to stop early
+  - more sensitive to small improvements
+  - less likely to stop early
 - Higher min delta:
-  - Requires clearer improvement
-  - More likely to stop early if progress becomes very small
+  - requires clearer improvement
+  - more likely to stop early if progress becomes very small
 
 **Recommendations:**
 - Start with `0.0` if you want every improvement to count
@@ -330,11 +421,11 @@ More workers can improve data loading speed, especially on systems with many CPU
 
 **General behavior:**
 - Higher values:
-  - Can improve throughput
-  - Use more CPU and RAM
+  - can improve throughput
+  - use more CPU and RAM
 - Lower values:
-  - More stable on some systems
-  - May reduce data loading speed
+  - more stable on some systems
+  - may reduce data loading speed
 
 **Recommendations:**
 - Start low if you are unsure
@@ -345,6 +436,8 @@ More workers can improve data loading speed, especially on systems with many CPU
 **Set Workers to CPU Cores** automatically sets this value based on available CPU cores.
 
 ---
+
+## Optimizer
 
 ### Weight Decay
 **What it is:**
@@ -364,6 +457,51 @@ Only adjust this if you are experimenting or have a reason based on prior result
 
 ---
 
+### Adam Beta1
+**What it is:**
+The `beta1` parameter for the AdamW optimizer.
+
+**Default:**
+`0.9`
+
+**What it does:**
+Controls the moving average of gradients.
+
+**Guidance:**
+Most users should leave this at the default unless they are testing advanced optimizer behavior.
+
+---
+
+### Adam Beta2
+**What it is:**
+The `beta2` parameter for the AdamW optimizer.
+
+**Default:**
+`0.999`
+
+**What it does:**
+Controls the moving average of squared gradients.
+
+**Guidance:**
+Most users should leave this at the default unless they are deliberately tuning optimizer internals.
+
+---
+
+### Adam Epsilon
+**What it is:**
+The epsilon term for AdamW.
+
+**Default:**
+`1e-8`
+
+**What it does:**
+Helps numerical stability in the optimizer.
+
+**Guidance:**
+For most runs, leave this unchanged.
+
+---
+
 ### Grad Accumulation
 **What it is:**
 The number of steps to accumulate gradients before performing an optimizer update.
@@ -380,7 +518,8 @@ Gradient accumulation lets you simulate a larger effective batch size without ne
 **Example:**
 - Batch size = `2`
 - Grad accumulation = `4`
-Effective batch behavior is roughly similar to batch size `8` for optimization updates
+
+Effective batch behavior is roughly similar to batch size `8` for optimization updates.
 
 **When to use it:**
 - If you want a larger effective batch size
@@ -410,6 +549,8 @@ Gradient clipping can reduce extreme updates that might otherwise destabilize op
 
 ---
 
+## Image / Dataset Processing
+
 ### Resolution
 **What it is:**
 The resolution used for training images.
@@ -422,12 +563,12 @@ The resolution used for training images.
 
 **How it affects training:**
 - Higher resolution:
-  - More detail potential
-  - More VRAM usage
-  - Slower training
+  - more detail potential
+  - more VRAM usage
+  - slower training
 - Lower resolution:
-  - Faster and lighter on memory
-  - May lose fine details
+  - faster and lighter on memory
+  - may lose fine details
 
 **Recommendations:**
 - Use `512` unless you have a reason to change it
@@ -435,7 +576,47 @@ The resolution used for training images.
 - Lower it if you are constrained by memory
 
 **Important note:**
-Your dataset does not necessarily need to already be at this exact resolution, but training will typically resize/crop images to match.
+Your dataset does not necessarily need to already be at this exact resolution, but training will typically resize or crop images to match.
+
+---
+
+### Center Crop
+**What it is:**
+A toggle that controls whether images are center-cropped during preprocessing.
+
+**Default:**
+Off
+
+**How it affects training:**
+- Enabled:
+  - images are cropped around the center before or during resizing
+  - useful when your subject is usually centered
+- Disabled:
+  - preprocessing may preserve more of the original framing
+  - can be better when important content is not centered
+
+**Recommendations:**
+- Enable it if your subject is centered consistently
+- Leave it off if cropping may cut off important parts of the concept
+
+---
+
+### Disable Placeholder Injection
+**What it is:**
+A toggle that disables placeholder-token injection behavior in the captioning or prompt construction pipeline.
+
+**Default:**
+Off
+
+**What it means in practice:**
+When disabled, the training logic may handle captions more automatically by injecting the placeholder token where expected. When enabled, that automatic behavior is turned off.
+
+**When to use it:**
+- Leave it off unless you specifically know you want manual caption control
+- Turn it on if your captions are already prepared exactly how you want and you do not want the script altering them
+
+**Recommendation:**
+Advanced users only, unless your workflow specifically requires it.
 
 ---
 
@@ -463,6 +644,25 @@ Do not overcomplicate the prefix. Simple, consistent phrasing usually works best
 
 ---
 
+### Validation Samples
+**What it is:**
+The number of validation samples to check.
+
+**Default:**
+`32`
+
+**Why it matters:**
+More samples can give a better picture of how well the concept generalizes, but they also take more time to process or generate, depending on the training implementation.
+
+**Recommendations:**
+- Keep the default if validation speed is acceptable
+- Lower it if validation is too slow
+- Increase it only if you specifically want a broader quality check
+
+---
+
+## Precision
+
 ### Mixed Precision
 **What it is:**
 The numerical precision mode used during training.
@@ -473,18 +673,18 @@ The numerical precision mode used during training.
 - `bf16`
 
 **What the options mean:**
-- `no`:
-  - Full precision
-  - Most conservative
-  - Highest memory usage
-- `fp16`:
-  - Lower memory usage
-  - Often faster on supported GPUs
-  - Common choice on many NVIDIA cards
-- `bf16`:
-  - Also lower memory usage
-  - Can be more numerically stable than fp16 on supported hardware
-  - Requires appropriate hardware support
+- `no`
+  - full precision
+  - most conservative
+  - highest memory usage
+- `fp16`
+  - lower memory usage
+  - often faster on supported GPUs
+  - common choice on many NVIDIA cards
+- `bf16`
+  - also lower memory usage
+  - can be more numerically stable than `fp16` on supported hardware
+  - requires appropriate hardware support
 
 **Recommendations:**
 - Use `fp16` if your hardware supports it and you want lower VRAM usage
@@ -492,6 +692,203 @@ The numerical precision mode used during training.
 - Use `no` if you encounter precision-related issues
 
 ---
+
+## LR Scheduler
+
+This section controls the **actual learning-rate schedule** used over training. The base **Learning Rate** field sets the reference LR, and these settings shape how the effective LR changes over time.
+
+The UI includes a **Projected Learning Rate Preview** panel that shows the actual LR curve derived from these settings.
+
+---
+
+### LR Scheduler
+**What it is:**
+The scheduler type used for learning-rate progression.
+
+**Available values:**
+- `constant`
+- `constant_with_warmup`
+- `linear`
+- `cosine`
+- `cosine_with_restarts`
+- `polynomial`
+
+**What they mean:**
+- `constant`
+  - keeps LR flat at the start LR factor
+- `constant_with_warmup`
+  - warmup first, then stays constant
+- `linear`
+  - transitions from LR start to LR end linearly
+- `cosine`
+  - transitions smoothly with cosine decay/interpolation
+- `cosine_with_restarts`
+  - repeats cosine cycles before finishing
+- `polynomial`
+  - transitions using polynomial interpolation
+
+**Recommendations:**
+- Start with `constant_with_warmup` if unsure
+- Use `linear` or `cosine` if you want the LR to taper over time
+- Use `cosine_with_restarts` only if you specifically want cyclical behavior
+- Use `polynomial` if you want fine control over the curve shape
+
+---
+
+### LR Warmup Steps
+**What it is:**
+The number of warmup steps before the main schedule begins.
+
+**Default:**
+`100`
+
+**How it works:**
+During warmup, the LR moves from **LR Warmup Start** toward **LR Start**. After warmup ends, the main scheduler takes over.
+
+**Why it matters:**
+Warmup can reduce instability at the beginning of training.
+
+**Recommendations:**
+- Leave the default if unsure
+- Increase warmup if the beginning of training seems unstable
+- Use `0` if you do not want warmup
+
+---
+
+### LR Start
+**What it is:**
+The scheduler’s starting LR value after warmup, or at the beginning if no warmup is used.
+
+**UI behavior:**
+This field has:
+- an **Abs** entry for absolute LR
+- a **Factor** entry relative to the base **Learning Rate**
+
+These two values are kept in sync.
+
+**Example:**
+If base **Learning Rate** is `0.0005`:
+- factor `1.0` means absolute LR `0.0005`
+- factor `0.5` means absolute LR `0.00025`
+- factor `2.0` means absolute LR `0.001`
+
+**Recommendations:**
+- Use factor `1.0` to start from the base learning rate
+- Lower it if you want a gentler main schedule
+- Raise it only carefully
+
+---
+
+### LR End
+**What it is:**
+The scheduler’s ending LR value.
+
+**UI behavior:**
+This field also has synced **Abs** and **Factor** entries.
+
+**How it is used:**
+For schedulers like `linear`, `cosine`, and `polynomial`, this is the LR the schedule moves toward.
+
+**Recommendations:**
+- Use the same as LR Start for constant behavior
+- Use a smaller value than LR Start if you want decay
+- `0` or near-zero can be used for strong tapering, depending on your goal
+
+---
+
+### LR Warmup Start
+**What it is:**
+The LR value at the beginning of warmup.
+
+**UI behavior:**
+This also has synced **Abs** and **Factor** entries.
+
+**How it is used:**
+If **LR Warmup Steps** is greater than `0`, warmup begins from this value and ramps toward **LR Start**.
+
+**Common choice:**
+Start at `0.0` or a small fraction of the base LR.
+
+**Recommendation:**
+The default warmup start factor of `0.0` is a sensible choice for most users.
+
+---
+
+### LR Num Cycles
+**What it is:**
+The number of cycles used by `cosine_with_restarts`.
+
+**Default:**
+`1`
+
+**Visibility:**
+This field only matters when **LR Scheduler** is set to `cosine_with_restarts`.
+
+**How it affects training:**
+Higher values create more restart cycles across training.
+
+**Recommendations:**
+- Leave at `1` unless you intentionally want multiple cosine restarts
+- Increase carefully and verify the projected LR preview
+
+---
+
+### LR Polynomial Power
+**What it is:**
+The power used by the polynomial scheduler.
+
+**Default:**
+`1.0`
+
+**Visibility:**
+This field only matters when **LR Scheduler** is set to `polynomial`.
+
+**How it affects the curve:**
+- lower values can make the curve change more quickly early
+- higher values can make it change more slowly early and more strongly later
+
+**Recommendation:**
+Leave at `1.0` unless you are intentionally shaping a polynomial schedule.
+
+---
+
+## Projected Learning Rate Preview
+
+This panel visualizes the **actual LR** implied by:
+- base learning rate
+- scheduler type
+- warmup
+- start/end values
+- cycles
+- polynomial power
+- estimated total steps
+
+**What the graph shows:**
+A projected learning-rate curve over the expected training duration.
+
+**What the summary line shows:**
+It reports values such as:
+- estimated total steps
+- warmup start LR
+- start LR
+- end LR
+- min LR
+- max LR
+
+**Why it is useful:**
+- helps confirm the scheduler is doing what you expect
+- makes factor-based LR settings easier to understand
+- helps catch accidental extreme values before training starts
+
+**Important behavior:**
+The preview updates automatically when relevant LR or duration fields change.
+
+**If matplotlib is not installed:**
+The graph will not be available, and the panel will show a warning instead.
+
+---
+
+## Logging / Saving / Preview
 
 ### Logging Steps
 **What it is:**
@@ -508,7 +905,7 @@ This does not change model quality directly. It only affects how often you see p
 - Avoid extremely frequent logging if you want cleaner logs
 
 **Related note:**
-Loss values shown in the real-time graph are updated during training steps, so you can monitor progress visually in addition to reading the log text.
+Loss values shown in the real-time graph are updated during training, so you can monitor progress visually in addition to reading the log text.
 
 ---
 
@@ -524,11 +921,11 @@ Frequent saves let you recover intermediate stages and compare results over time
 
 **Tradeoff:**
 - More frequent saving:
-  - Better checkpoint coverage
-  - More disk usage
+  - better checkpoint coverage
+  - more disk usage
 - Less frequent saving:
-  - Fewer files
-  - Higher risk of missing the best training point
+  - fewer files
+  - higher risk of missing the best training point
 
 **Recommendations:**
 `200` is a good practical default for many runs.
@@ -570,6 +967,9 @@ A good preview prompt helps you evaluate the learned token consistently across c
 **Example:**
 `a portrait photo of <my_token>`
 
+**Note:**
+If left blank, the trainer may use its own default preview prompt behavior.
+
 ---
 
 ### Preview Inference Steps
@@ -584,11 +984,11 @@ The number of diffusion inference steps used when generating preview images.
 
 **How it affects previews:**
 - Lower values:
-  - Faster previews
-  - Lower image quality or consistency
+  - faster previews
+  - lower image quality or consistency
 - Higher values:
-  - Slower previews
-  - Often cleaner or more refined images
+  - slower previews
+  - often cleaner or more refined images
 
 **Recommendations:**
 - Use `20` as a balanced default
@@ -606,31 +1006,100 @@ Classifier-free guidance scale used for preview image generation.
 
 **How it affects previews:**
 - Lower values:
-  - More freedom/variety
-  - Less prompt adherence
+  - more freedom and variety
+  - less prompt adherence
 - Higher values:
-  - Stronger prompt following
-  - Can become harsher or less natural if too high
+  - stronger prompt following
+  - can become harsher or less natural if too high
 
 **Recommendations:**
 `7.5` is a standard starting value for SD 1.5 preview generation.
 
 ---
 
-### Validation Samples
+## Options
+
+### Enable Attention Slicing
 **What it is:**
-The number of preview/validation samples to check.
+A memory-optimization option for attention computation.
 
 **Default:**
-`32`
+On
 
 **Why it matters:**
-More samples can give a better picture of how well the concept generalizes, but they also take more time to generate.
+Can reduce memory usage, especially on constrained hardware.
 
-**Recommendations:**
-- Keep the default if validation speed is acceptable
-- Lower it if preview generation is too slow
-- Increase it only if you specifically want a broader quality check
+**Tradeoff:**
+May slightly affect performance speed depending on environment.
+
+**Recommendation:**
+Leave enabled if you are memory-constrained or unsure.
+
+---
+
+### Enable VAE Slicing
+**What it is:**
+A memory-saving option for VAE processing.
+
+**Default:**
+Off
+
+**When to use it:**
+Useful when preview generation or VAE-related memory usage is too high.
+
+---
+
+### Enable VAE Tiling
+**What it is:**
+Another memory-oriented VAE optimization that processes data in tiles.
+
+**Default:**
+Off
+
+**When to use it:**
+Try it if VAE memory usage is a problem, especially on larger image sizes or preview workloads.
+
+---
+
+### Enable xFormers
+**What it is:**
+Enables xFormers memory-efficient attention, if available in your environment.
+
+**Default:**
+Off
+
+**Benefits:**
+Can reduce memory usage and sometimes improve speed.
+
+**Cautions:**
+- requires xFormers to be installed correctly
+- compatibility depends on your environment
+- if it causes issues, disable it
+
+---
+
+## Utilities
+
+### Select Local Model Folder
+**Purpose:**
+Lets you choose a local pretrained model directory for the **Pretrained Model** field.
+
+**When to use it:**
+- if you already downloaded a Stable Diffusion model locally
+- if you do not want to use a Hugging Face model ID
+- if your workflow is offline or uses custom local models
+
+---
+
+### Set Workers to CPU Cores
+**Purpose:**
+Automatically sets **Num Workers** to match the number of CPU cores detected on your machine.
+
+**When to use it:**
+- as a quick starting point for dataloader performance tuning
+
+**Caution:**
+The maximum core count is not always the most stable setting on every system. If you encounter loading issues, reduce the value manually.
 
 ---
 
@@ -646,38 +1115,128 @@ Opens a folder selection dialog so you can choose the directory without typing i
 
 ---
 
-### Select Local Model Folder
+### Start Training
 **Purpose:**
-Lets you choose a local pretrained model directory for the **Pretrained Model** field.
+Builds the current configuration and starts a training run.
 
-**When to use it:**
-- If you already downloaded a Stable Diffusion model locally
-- If you do not want to use a Hugging Face model ID
-- If your workflow is offline or uses custom local models
+**Before training starts, the UI validates at least:**
+- dataset folder exists
+- placeholder token is not blank
+- pretrained model is not blank
+- either max train steps or num train epochs is set to a usable value
+- LR fields can be parsed successfully
+
+**What happens next:**
+- a training log window opens
+- progress updates begin
+- a real-time loss graph is shown
+- preview images may appear during training
 
 ---
 
-### Set Workers to CPU Cores
+### Stop Training
 **Purpose:**
-Automatically sets **Num Workers** to match the number of CPU cores detected on your machine.
+Requests that the currently running training job stop.
 
-**When to use it:**
-- As a quick starting point for dataloader performance tuning
-
-**Caution:**
-The maximum core count is not always the most stable setting on every system. If you encounter loading issues, reduce the value manually.
+**How it behaves:**
+If training is active, the runner is asked to stop and the UI waits for it to finish cleanly.
 
 ---
 
-## Training
+### Load Settings JSON
+**Purpose:**
+Loads a JSON file and applies matching settings to the UI.
+
+**What it expects:**
+A JSON object whose keys correspond to supported training fields, such as:
+- `dataset_dir`
+- `output_dir`
+- `pretrained_model_name_or_path`
+- `placeholder_token`
+- `learning_rate`
+- scheduler fields
+- preview fields
+- option toggles
+
+**Useful for:**
+- restoring past experiments
+- sharing configurations
+- keeping reproducible presets
+
+---
+
+### Reset
+**Purpose:**
+Restores the UI to its default values.
+
+**Useful for:**
+- starting over after experiments
+- returning to a known baseline
+- clearing unusual scheduler or preview settings
+
+---
+
+### Help / FAQ
+**Purpose:**
+Opens this help document inside the application.
+
+---
+
+### Exit
+**Purpose:**
+Closes the main window.
+
+**Important behavior:**
+If training is still running, the UI asks whether it should stop training before exiting.
+
+---
+
+## Training Window
+
+When you start training, a separate training window opens.
+
+### What it contains
+- current status text
+- progress label and progress bar
+- real-time loss graph
+- log output area
+- clear log button
+- preview/sample image area
+
+### Real-Time Loss Graph
+The graph updates as loss values are reported during training.
+
+**Why it helps:**
+- shows whether loss is generally trending down
+- makes instability easier to spot
+- helps identify plateaus
+
+### Progress Display
+The training window shows:
+- current step
+- max planned steps
+- percent complete
+
+### Sample Output Area
+When preview images are generated, they appear in the training window so you can visually inspect progress.
+
+### Clear Log
+Clears the visible log text in the training window without affecting the actual training run.
+
+### Closing the training window
+If training is still running and you try to close the training window, the UI asks whether to stop training and close the window.
+
+---
+
+## Training Flow
 
 - Click **Start Training** to begin the run.
-- Training progress and logs are shown in the log/output area or training window.
+- Training progress and logs are shown in the training window.
 - Preview images may be generated periodically according to **Preview Steps**.
 - A real-time loss graph is shown in the training window during training.
 - If **Early Stop Patience** is greater than `0`, training can stop automatically when loss stops improving enough according to **Early Stop Min Delta**.
-- Use **Clear Log** if available to reset the visible log output.
-- Use **Reset** if available to restore default settings.
+- Use **Clear Log** in the training window if you want to reset the visible log output.
+- Use **Reset** in the main window to restore default settings.
 
 ---
 
@@ -691,22 +1250,34 @@ If you are unsure where to begin, this is a safe baseline:
 - **Learning Rate:** `5e-4`
 - **Train Batch Size:** `4`
 - **Max Train Steps:** `1000`
+- **Num Train Epochs:** `0`
+- **Repeats:** `100`
 - **Early Stop Patience:** `0` unless you want automatic stopping
 - **Early Stop Min Delta:** `0.0`
 - **Seed:** `42`
 - **Num Workers:** start low or use CPU core button
 - **Weight Decay:** `1e-2`
+- **Adam Beta1:** `0.9`
+- **Adam Beta2:** `0.999`
+- **Adam Epsilon:** `1e-8`
 - **Grad Accumulation:** `1`
 - **Max Grad Norm:** `1.0`
 - **Resolution:** `512`
+- **Center Crop:** off unless your subject is centered
 - **Caption Prefix:** `a photo of`
 - **Mixed Precision:** `fp16` if supported, otherwise `no`
+- **LR Scheduler:** `constant_with_warmup`
+- **LR Warmup Steps:** `100`
+- **LR Start Factor:** `1.0`
+- **LR End Factor:** `1.0`
+- **LR Warmup Start Factor:** `0.0`
 - **Logging Steps:** `10`
 - **Save Steps:** `200`
 - **Preview Steps:** `100`
 - **Preview Inference Steps:** `20`
 - **Preview Guidance Scale:** `7.5`
 - **Validation Samples:** `32`
+- **Enable Attention Slicing:** on
 
 ---
 
@@ -717,10 +1288,12 @@ If you are unsure where to begin, this is a safe baseline:
 - Prefer a clean, high-quality dataset over a large noisy one.
 - Monitor preview images during training instead of relying only on final output.
 - Use the real-time loss graph to spot plateaus, instability, or noisy training behavior.
+- Use the projected LR preview to confirm your scheduler settings before starting training.
 - If you enable early stopping, remember that the lowest loss does not always guarantee the visually best embedding.
 - Save outputs to separate experiment folders for easier comparison.
 - If VRAM is limited, reduce batch size or resolution and consider using gradient accumulation.
 - If training is unstable, lower the learning rate before making large changes elsewhere.
+- If using epoch-based mode, remember that dataset size and repeats affect total steps.
 
 ---
 
@@ -729,52 +1302,83 @@ If you are unsure where to begin, this is a safe baseline:
 ### Missing required inputs
 If training refuses to start, check that essential fields are filled in, especially:
 - Dataset Folder
-- Output Dir
 - Pretrained Model
 - Placeholder Token
-- Initializer Token
-depending on your script’s validation requirements
+
+Also check that at least one training duration field is valid:
+- **Max Train Steps > 0**, or
+- **Num Train Epochs > 0**
+
+---
+
+### Invalid LR input
+If training does not start because of LR parsing errors:
+- check **LR Start**
+- check **LR End**
+- check **LR Warmup Start**
+- check the corresponding factor fields
+
+Make sure numeric fields are valid numbers and required factor fields are not blank.
+
+---
+
+### LR preview unavailable
+Possible causes:
+- `matplotlib` is not installed
+- one or more LR fields contain invalid values
+- base learning rate is less than or equal to zero
+
+Try:
+- installing `matplotlib`
+- fixing invalid numeric entries
+- using the default LR scheduler values as a baseline
 
 ---
 
 ### Out of memory errors
 Try one or more of the following:
-- Reduce **Train Batch Size**
-- Reduce **Resolution**
-- Use **fp16** mixed precision if supported
-- Increase **Grad Accumulation** instead of increasing batch size
-- Close other GPU-heavy applications
+- reduce **Train Batch Size**
+- reduce **Resolution**
+- use `fp16` mixed precision if supported
+- increase **Grad Accumulation** instead of increasing batch size
+- enable memory-saving options like **Attention Slicing**
+- try **VAE Slicing** or **VAE Tiling** if preview generation is part of the memory pressure
+- close other GPU-heavy applications
 
 ---
 
 ### Training is too slow
 Possible fixes:
-- Lower **Resolution**
-- Lower **Validation Samples**
-- Increase **Preview Steps** so previews happen less often
-- Reduce **Preview Inference Steps**
-- Tune **Num Workers**
-- Use mixed precision if supported
+- lower **Resolution**
+- lower **Validation Samples**
+- increase **Preview Steps** so previews happen less often
+- reduce **Preview Inference Steps**
+- tune **Num Workers**
+- use mixed precision if supported
+- disable optional features that may slow your environment if memory allows
 
 ---
 
 ### The concept is not learning well
 Try:
-- Better dataset quality
-- Better captions
-- A more appropriate **Initializer Token**
-- More **Max Train Steps**
-- Slight learning rate adjustment
-- Checking preview prompts to ensure the token is being tested properly
+- better dataset quality
+- better captions
+- a more appropriate **Initializer Token**
+- more **Max Train Steps**
+- using **Num Train Epochs** plus sensible repeats for very small datasets
+- slight learning rate adjustment
+- checking preview prompts to ensure the token is being tested properly
+- reviewing the projected LR preview to make sure the schedule is not too weak or too aggressive
 
 ---
 
 ### The concept overfits or becomes too rigid
 Try:
-- Fewer **Max Train Steps**
-- Lower **Learning Rate**
-- More varied training images
-- Reviewing earlier saved checkpoints instead of only the final one
+- fewer **Max Train Steps**
+- lower **Learning Rate**
+- reducing LR end/start if your schedule is too aggressive
+- more varied training images
+- reviewing earlier saved checkpoints instead of only the final one
 
 ---
 
@@ -782,21 +1386,29 @@ Try:
 Possible causes:
 - **Early Stop Patience** is set too low
 - **Early Stop Min Delta** is set too high
-- Loss is noisy and not improving consistently enough
+- loss is noisy and not improving consistently enough
 
 Try:
-- Increase **Early Stop Patience**
-- Lower **Early Stop Min Delta**
-- Disable early stopping by setting **Early Stop Patience** to `0`
-- Use preview images and saved checkpoints to confirm whether stopping early was actually a problem
+- increase **Early Stop Patience**
+- lower **Early Stop Min Delta**
+- disable early stopping by setting **Early Stop Patience** to `0`
+- use preview images and saved checkpoints to confirm whether stopping early was actually a problem
 
 ---
 
 ### Dataloader or worker issues
 If you see freezes, crashes, or strange loading behavior:
-- Lower **Num Workers**
-- Avoid setting workers too high on unstable systems
-- Try `0`, `1`, `2`, or `4` and compare stability
+- lower **Num Workers**
+- avoid setting workers too high on unstable systems
+- try `0`, `1`, `2`, or `4` and compare stability
+
+---
+
+### xFormers issues
+If enabling xFormers causes crashes or unexpected behavior:
+- disable **Enable xFormers**
+- verify your xFormers installation
+- confirm compatibility with your PyTorch/CUDA environment
 
 ---
 
@@ -810,14 +1422,19 @@ If you see freezes, crashes, or strange loading behavior:
 - **Learning Rate:** start at `5e-4`
 - **Train Batch Size:** highest your GPU supports
 - **Max Train Steps:** start around `1000`
+- **Num Train Epochs:** use only if you want epoch-based duration
+- **Repeats:** leave near default unless you know why to change it
 - **Early Stop Patience:** `0` to disable, or a moderate value like `20` to `100`
 - **Early Stop Min Delta:** `0.0` or a very small value if you want stricter plateau detection
 - **Seed:** fixed number for repeatability
 - **Num Workers:** moderate value or use CPU core shortcut
-- **Weight Decay / Max Grad Norm:** usually leave at defaults
+- **Weight Decay / Adam settings / Max Grad Norm:** usually leave at defaults
 - **Resolution:** `512` for most SD 1.5 use cases
+- **Center Crop:** on if your subject is centered
 - **Caption Prefix:** `a photo of` for most object/subject concepts
 - **Mixed Precision:** `fp16` if supported
+- **LR Scheduler:** `constant_with_warmup` is a safe baseline
+- **LR Start / End / Warmup Start Factors:** leave at defaults unless you intentionally want a custom schedule
 - **Save / Preview / Logging Steps:** use defaults unless you need more or less frequent updates
 
 ---
