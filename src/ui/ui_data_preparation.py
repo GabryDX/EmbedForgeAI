@@ -455,7 +455,7 @@ class TextualInversionDataPreparationUI:
         text = SimpleMarkdownText(help_win, wrap=tk.WORD, font=default_font)
         text.pack(expand=True, fill=tk.BOTH, padx=10, pady=10)
 
-        md_path = os.path.join(os.path.dirname(__file__), "help_faq_data_preparation.md")
+        md_path = os.path.join(os.path.dirname(__file__), "../../docs/help_faq_data_preparation.md")
         try:
             with open(md_path, "r", encoding="utf-8") as f:
                 help_content = f.read()
