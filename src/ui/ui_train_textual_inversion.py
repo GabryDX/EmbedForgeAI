@@ -1,5 +1,6 @@
 import os
 import json
+import math
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ class TextualInversionTrainingUI:
     def __init__(self, root):
         self.root = root
         self.root.title("Stable Diffusion Textual Inversion Training")
-        self.root.geometry("1300x900")
+        self.root.geometry("1300x1000")
 
         self._current_runner = None
         self._current_log_window = None
@@ -20,10 +21,15 @@ class TextualInversionTrainingUI:
 
         self._dynamic_widgets = {}
         self._lr_sync_guard = False
+        self._lr_preview_widgets = {}
+        self._lr_preview_after_id = None
 
         self._init_vars()
+        self._init_plotting()
         self.setup_ui()
         self._setup_lr_sync()
+        self._setup_lr_preview_traces()
+        self._schedule_lr_preview_update()
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_main_window_close)
 
@@ -90,6 +96,19 @@ class TextualInversionTrainingUI:
         self.enable_vae_tiling_var = tk.BooleanVar(value=False)
         self.enable_xformers_var = tk.BooleanVar(value=False)
 
+    def _init_plotting(self):
+        self._matplotlib_available = False
+        self.Figure = None
+        self.FigureCanvasTkAgg = None
+        try:
+            from matplotlib.figure import Figure
+            from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+            self.Figure = Figure
+            self.FigureCanvasTkAgg = FigureCanvasTkAgg
+            self._matplotlib_available = True
+        except Exception:
+            self._matplotlib_available = False
+
     def _format_float(self, value):
         try:
             return f"{float(value):.10g}"
@@ -147,36 +166,43 @@ class TextualInversionTrainingUI:
     def _setup_lr_sync(self):
         def on_learning_rate_changed(*_):
             self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
+            self._schedule_lr_preview_update()
 
         def on_lr_start_abs_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_factor_from_abs(self.lr_start_var, self.lr_start_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         def on_lr_start_factor_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_abs_from_factor(self.lr_start_var, self.lr_start_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         def on_lr_end_abs_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_factor_from_abs(self.lr_end_var, self.lr_end_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         def on_lr_end_factor_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_abs_from_factor(self.lr_end_var, self.lr_end_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         def on_lr_warmup_start_abs_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_factor_from_abs(self.lr_warmup_start_var, self.lr_warmup_start_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         def on_lr_warmup_start_factor_changed(*_):
             self._with_lr_sync_guard(
                 lambda: self._sync_abs_from_factor(self.lr_warmup_start_var, self.lr_warmup_start_factor_var)
             )
+            self._schedule_lr_preview_update()
 
         self.learning_rate_var.trace_add("write", on_learning_rate_changed)
 
@@ -190,6 +216,237 @@ class TextualInversionTrainingUI:
         self.lr_warmup_start_factor_var.trace_add("write", on_lr_warmup_start_factor_changed)
 
         self._sync_all_abs_from_base_and_factors()
+
+    def _setup_lr_preview_traces(self):
+        traced_vars = [
+            self.learning_rate_var,
+            self.lr_scheduler_var,
+            self.lr_warmup_steps_var,
+            self.lr_num_cycles_var,
+            self.lr_start_var,
+            self.lr_end_var,
+            self.lr_warmup_start_var,
+            self.lr_start_factor_var,
+            self.lr_end_factor_var,
+            self.lr_warmup_start_factor_var,
+            self.lr_polynomial_power_var,
+            self.max_train_steps_var,
+            self.num_train_epochs_var,
+            self.train_batch_size_var,
+            self.gradient_accumulation_steps_var,
+            self.repeats_var,
+        ]
+        for var in traced_vars:
+            var.trace_add("write", lambda *_: self._schedule_lr_preview_update())
+
+    def _schedule_lr_preview_update(self):
+        if self._lr_preview_after_id is not None:
+            try:
+                self.root.after_cancel(self._lr_preview_after_id)
+            except Exception:
+                pass
+        self._lr_preview_after_id = self.root.after(120, self._update_lr_preview)
+
+    def _estimate_total_steps_for_preview(self):
+        max_steps = self.max_train_steps_var.get()
+        if max_steps and max_steps > 0:
+            return max_steps
+
+        epochs = self.num_train_epochs_var.get()
+        if epochs and epochs > 0:
+            batch_size = max(1, self.train_batch_size_var.get())
+            grad_accum = max(1, self.gradient_accumulation_steps_var.get())
+            repeats = max(1, self.repeats_var.get())
+
+            dataset_dir = self.dataset_folder_var.get().strip()
+            dataset_count = 0
+            if dataset_dir and os.path.isdir(dataset_dir):
+                try:
+                    for fname in os.listdir(dataset_dir):
+                        if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")):
+                            dataset_count += 1
+                except Exception:
+                    dataset_count = 0
+
+            effective_samples = max(1, dataset_count * repeats) if dataset_count > 0 else max(1, repeats)
+            dataloader_len = max(1, effective_samples // batch_size)
+            updates_per_epoch = max(1, math.ceil(dataloader_len / grad_accum))
+            return max(1, epochs * updates_per_epoch)
+
+        return 1000
+
+    def _resolve_preview_lr_config(self):
+        base_lr = float(self.learning_rate_var.get())
+        if base_lr <= 0:
+            raise ValueError("Learning Rate must be > 0")
+
+        lr_start = self._parse_optional_float(self.lr_start_var.get())
+        lr_end = self._parse_optional_float(self.lr_end_var.get())
+        lr_warmup_start = self._parse_optional_float(self.lr_warmup_start_var.get())
+
+        lr_start_factor = self._parse_required_float(self.lr_start_factor_var.get())
+        lr_end_factor = self._parse_required_float(self.lr_end_factor_var.get())
+        lr_warmup_start_factor = self._parse_required_float(self.lr_warmup_start_factor_var.get())
+
+        start = lr_start if lr_start is not None else base_lr * lr_start_factor
+        end = lr_end if lr_end is not None else base_lr * lr_end_factor
+        warmup_start = lr_warmup_start if lr_warmup_start is not None else base_lr * lr_warmup_start_factor
+
+        if start < 0 or end < 0 or warmup_start < 0:
+            raise ValueError("Learning rate values must be >= 0")
+
+        return {
+            "base_lr": base_lr,
+            "start": start,
+            "end": end,
+            "warmup_start": warmup_start,
+            "start_factor": start / base_lr,
+            "end_factor": end / base_lr,
+            "warmup_start_factor": warmup_start / base_lr,
+        }
+
+    def _interpolate_lr_factor(self, start, end, progress, mode, power=1.0):
+        progress = min(max(progress, 0.0), 1.0)
+
+        if mode == "linear":
+            return start + (end - start) * progress
+
+        if mode == "cosine":
+            t = 0.5 * (1.0 - math.cos(math.pi * progress))
+            return start + (end - start) * t
+
+        if mode == "polynomial":
+            t = progress ** power
+            return start + (end - start) * t
+
+        raise ValueError(f"Unknown interpolation mode: {mode}")
+
+    def _compute_lr_curve(self, total_steps, scheduler_name, warmup_steps, num_cycles, start_factor, end_factor, warmup_start_factor, polynomial_power):
+        lrs = []
+        for step in range(total_steps):
+            if warmup_steps > 0 and step < warmup_steps:
+                warmup_progress = float(step) / float(max(1, warmup_steps))
+                factor = self._interpolate_lr_factor(
+                    warmup_start_factor,
+                    start_factor,
+                    warmup_progress,
+                    mode="linear",
+                )
+            elif scheduler_name == "constant":
+                factor = start_factor
+            elif scheduler_name == "constant_with_warmup":
+                factor = start_factor
+            else:
+                progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
+                progress = min(max(progress, 0.0), 1.0)
+
+                if scheduler_name == "linear":
+                    factor = self._interpolate_lr_factor(start_factor, end_factor, progress, mode="linear")
+                elif scheduler_name == "cosine":
+                    factor = self._interpolate_lr_factor(start_factor, end_factor, progress, mode="cosine")
+                elif scheduler_name == "cosine_with_restarts":
+                    if progress >= 1.0:
+                        factor = end_factor
+                    else:
+                        cycle_progress = (progress * num_cycles) % 1.0
+                        factor = self._interpolate_lr_factor(start_factor, end_factor, cycle_progress, mode="cosine")
+                elif scheduler_name == "polynomial":
+                    factor = self._interpolate_lr_factor(
+                        start_factor,
+                        end_factor,
+                        progress,
+                        mode="polynomial",
+                        power=polynomial_power,
+                    )
+                else:
+                    raise ValueError(f"Unknown lr_scheduler: {scheduler_name}")
+
+            lrs.append(factor)
+
+        return lrs
+
+    def _update_lr_preview_summary(self, text, color=None):
+        label = self._lr_preview_widgets.get("summary_label")
+        if label is None:
+            return
+        label.config(text=text)
+        if color:
+            label.config(foreground=color)
+        else:
+            label.config(foreground="black")
+
+    def _update_lr_preview(self):
+        self._lr_preview_after_id = None
+
+        if not self._matplotlib_available:
+            self._update_lr_preview_summary(
+                "matplotlib is not installed, so LR preview graph is unavailable.",
+                color="red"
+            )
+            return
+
+        try:
+            total_steps = self._estimate_total_steps_for_preview()
+            warmup_steps = max(0, int(self.lr_warmup_steps_var.get()))
+            num_cycles = max(1, int(self.lr_num_cycles_var.get()))
+            polynomial_power = float(self.lr_polynomial_power_var.get())
+            scheduler_name = self.lr_scheduler_var.get().strip()
+
+            lr_config = self._resolve_preview_lr_config()
+
+            factors = self._compute_lr_curve(
+                total_steps=total_steps,
+                scheduler_name=scheduler_name,
+                warmup_steps=warmup_steps,
+                num_cycles=num_cycles,
+                start_factor=lr_config["start_factor"],
+                end_factor=lr_config["end_factor"],
+                warmup_start_factor=lr_config["warmup_start_factor"],
+                polynomial_power=polynomial_power,
+            )
+            actual_lrs = [lr_config["base_lr"] * factor for factor in factors]
+            steps = list(range(total_steps))
+
+            ax = self._lr_preview_widgets.get("ax")
+            line = self._lr_preview_widgets.get("line")
+            canvas = self._lr_preview_widgets.get("canvas")
+
+            if ax is None or line is None or canvas is None:
+                return
+
+            line.set_data(steps, actual_lrs)
+            ax.relim()
+            ax.autoscale_view()
+            ax.set_title("Projected Actual Learning Rate")
+            ax.set_xlabel("Step")
+            ax.set_ylabel("Learning Rate")
+            ax.grid(True, alpha=0.3)
+            canvas.draw_idle()
+
+            summary = (
+                f"Projected LR over {total_steps} steps | "
+                f"warmup_start={lr_config['warmup_start']:.8g}, "
+                f"start={lr_config['start']:.8g}, "
+                f"end={lr_config['end']:.8g}, "
+                f"min={min(actual_lrs):.8g}, "
+                f"max={max(actual_lrs):.8g}"
+            )
+            self._update_lr_preview_summary(summary)
+
+        except Exception as e:
+            ax = self._lr_preview_widgets.get("ax")
+            canvas = self._lr_preview_widgets.get("canvas")
+            line = self._lr_preview_widgets.get("line")
+            if ax is not None and line is not None and canvas is not None:
+                line.set_data([], [])
+                ax.cla()
+                ax.set_title("Projected Actual Learning Rate")
+                ax.set_xlabel("Step")
+                ax.set_ylabel("Learning Rate")
+                ax.grid(True, alpha=0.3)
+                canvas.draw_idle()
+
+            self._update_lr_preview_summary(f"LR preview unavailable: {e}", color="red")
 
     def _add_field(self, parent, row, field):
         label = field["label"]
@@ -434,6 +691,7 @@ class TextualInversionTrainingUI:
             self._lr_sync_guard = False
 
         self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
+        self._schedule_lr_preview_update()
 
     def _set_widget_visibility(self, field_label, show):
         widgets = self._dynamic_widgets.get(field_label)
@@ -454,6 +712,7 @@ class TextualInversionTrainingUI:
 
         self._set_widget_visibility("LR Num Cycles:", scheduler == "cosine_with_restarts")
         self._set_widget_visibility("LR Polynomial Power:", scheduler == "polynomial")
+        self._schedule_lr_preview_update()
 
     def load_settings_from_json(self):
         file_path = filedialog.askopenfilename(
@@ -679,6 +938,58 @@ class TextualInversionTrainingUI:
         self._dynamic_widgets["LR Polynomial Power:"] = widgets
         current_row += 1
 
+        if self._matplotlib_available:
+            preview_frame = ttk.LabelFrame(self.main_frame, text="Projected Learning Rate Preview", padding="10")
+            preview_frame.grid(row=row_index + 1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+            fig = self.Figure(figsize=(10, 3.5), dpi=100)
+            ax = fig.add_subplot(111)
+            ax.set_title("Projected Actual Learning Rate")
+            ax.set_xlabel("Step")
+            ax.set_ylabel("Learning Rate")
+            ax.grid(True, alpha=0.3)
+            (line,) = ax.plot([], [], color="green", linewidth=1.8)
+
+            canvas = self.FigureCanvasTkAgg(fig, master=preview_frame)
+            canvas_widget = canvas.get_tk_widget()
+            canvas_widget.pack(fill=tk.BOTH, expand=True)
+
+            summary_label = ttk.Label(
+                preview_frame,
+                text="Projected LR summary will appear here.",
+                justify=tk.LEFT
+            )
+            summary_label.pack(anchor=tk.W, pady=(8, 0))
+
+            self._lr_preview_widgets = {
+                "frame": preview_frame,
+                "fig": fig,
+                "ax": ax,
+                "line": line,
+                "canvas": canvas,
+                "summary_label": summary_label,
+            }
+
+            row_index += 1
+        else:
+            preview_frame = ttk.LabelFrame(self.main_frame, text="Projected Learning Rate Preview", padding="10")
+            preview_frame.grid(row=row_index + 1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+            summary_label = ttk.Label(
+                preview_frame,
+                text="matplotlib is not installed, so LR preview graph is unavailable.",
+                foreground="red",
+                justify=tk.LEFT
+            )
+            summary_label.pack(anchor=tk.W)
+
+            self._lr_preview_widgets = {
+                "frame": preview_frame,
+                "summary_label": summary_label,
+            }
+
+            row_index += 1
+
         row_index += 1
 
         # extra buttons
@@ -729,6 +1040,7 @@ class TextualInversionTrainingUI:
         folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
         if folder_selected:
             self.dataset_folder_var.set(folder_selected)
+        self._schedule_lr_preview_update()
 
     def show_help_window(self):
         import tkinter.font as tkfont
@@ -1037,6 +1349,7 @@ class TextualInversionTrainingUI:
 
         self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
         self._update_lr_scheduler_visibility()
+        self._schedule_lr_preview_update()
 
     def on_main_window_close(self):
         if self._current_runner and self._current_runner.is_running():
@@ -1047,6 +1360,12 @@ class TextualInversionTrainingUI:
         if self._current_log_window:
             try:
                 self._current_log_window.destroy()
+            except Exception:
+                pass
+
+        if self._lr_preview_after_id is not None:
+            try:
+                self.root.after_cancel(self._lr_preview_after_id)
             except Exception:
                 pass
 
