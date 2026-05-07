@@ -1,9 +1,11 @@
+import math
 import os
 import random
+
 import numpy as np
+from PIL import Image
 import torch
 from torch.utils.data import Dataset
-from PIL import Image
 
 
 def get_lr_lambda(scheduler_name, num_warmup_steps, num_training_steps, num_cycles=1):
@@ -24,34 +26,50 @@ def get_lr_lambda(scheduler_name, num_warmup_steps, num_training_steps, num_cycl
         ValueError: If an unknown scheduler name is provided.
     """
     def lr_lambda(current_step: int):
+        # Handle warmup phase: linearly increase LR from 0 to 1 over warmup steps
         if num_warmup_steps > 0 and current_step < num_warmup_steps:
+            # During warmup, LR increases linearly from 0 to 1
             return float(current_step) / float(max(1, num_warmup_steps))
 
+        # Constant scheduler: LR stays at base LR for all steps after warmup
         if scheduler_name == "constant":
             return 1.0
 
+        # Constant with warmup scheduler: LR stays at base LR after warmup
         if scheduler_name == "constant_with_warmup":
             return 1.0
 
+        # Calculate progress after warmup (as a value between 0 and 1)
         progress = float(current_step - num_warmup_steps) / float(
             max(1, num_training_steps - num_warmup_steps)
         )
+        # Clamp progress to [0, 1]
         progress = min(max(progress, 0.0), 1.0)
 
+        # Linear scheduler: LR decreases linearly from 1 to 0 over training steps
         if scheduler_name == "linear":
             return max(0.0, 1.0 - progress)
 
+        # Cosine scheduler: LR follows half a cosine wave from 1 to 0
         if scheduler_name == "cosine":
+            # math.cos(pi * progress) goes from 1 to -1 as progress goes from 0 to 1
+            # 0.5 * (1 + cos(...)) goes from 1 to 0
             return 0.5 * (1.0 + math.cos(math.pi * progress))
 
+        # Cosine with restarts scheduler: LR follows multiple cosine cycles
         if scheduler_name == "cosine_with_restarts":
+            # If progress is done, return 0
             if progress >= 1.0:
                 return 0.0
+            # Modulo progress by the number of cycles to restart cosine
             return 0.5 * (1.0 + math.cos(math.pi * ((progress * num_cycles) % 1.0)))
 
+        # Polynomial scheduler: LR decreases polynomially (power of 1 here, so linear)
         if scheduler_name == "polynomial":
+            # (1 - progress) to the power of 1, can be changed for different decay rates
             return max(0.0, (1.0 - progress) ** 1.0)
 
+        # Raise error if scheduler name is not recognized
         raise ValueError(f"Unknown lr_scheduler: {scheduler_name}")
 
     return lr_lambda

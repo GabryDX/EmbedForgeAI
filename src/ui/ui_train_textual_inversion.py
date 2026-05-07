@@ -168,7 +168,7 @@ class TextualInversionTrainingUI:
 
             lr_scheduler=self.lr_scheduler_var.get().strip(),
             lr_warmup_steps=self.lr_warmup_steps_var.get(),
-            lr_num_cycles=self.lr_num_cycles_var.get() if lr_scheduler == "cosine_with_restarts" else None,
+            lr_num_cycles=self.lr_num_cycles_var.get(),
 
             logging_steps=self.logging_steps_var.get(),
             save_steps=self.save_steps_var.get(),
