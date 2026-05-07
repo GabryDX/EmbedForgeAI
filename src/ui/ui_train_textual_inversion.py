@@ -19,9 +19,11 @@ class TextualInversionTrainingUI:
         self._canvas_window = None
 
         self._dynamic_widgets = {}
+        self._lr_sync_guard = False
 
         self._init_vars()
         self.setup_ui()
+        self._setup_lr_sync()
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_main_window_close)
 
@@ -62,6 +64,17 @@ class TextualInversionTrainingUI:
         self.lr_warmup_steps_var = tk.IntVar(value=100)
         self.lr_num_cycles_var = tk.IntVar(value=1)
 
+        # LR values: store absolute values as strings so blank is possible
+        self.lr_start_var = tk.StringVar(value="0.0005")
+        self.lr_end_var = tk.StringVar(value="0.0005")
+        self.lr_warmup_start_var = tk.StringVar(value="0.0")
+
+        # LR factors: also strings for nicer formatting and sync
+        self.lr_start_factor_var = tk.StringVar(value="1.0")
+        self.lr_end_factor_var = tk.StringVar(value="1.0")
+        self.lr_warmup_start_factor_var = tk.StringVar(value="0.0")
+        self.lr_polynomial_power_var = tk.DoubleVar(value=1.0)
+
         self.logging_steps_var = tk.IntVar(value=10)
         self.save_steps_var = tk.IntVar(value=200)
         self.preview_steps_var = tk.IntVar(value=100)
@@ -76,6 +89,107 @@ class TextualInversionTrainingUI:
         self.enable_vae_slicing_var = tk.BooleanVar(value=False)
         self.enable_vae_tiling_var = tk.BooleanVar(value=False)
         self.enable_xformers_var = tk.BooleanVar(value=False)
+
+    def _format_float(self, value):
+        try:
+            return f"{float(value):.10g}"
+        except Exception:
+            return str(value)
+
+    def _parse_optional_float(self, value: str):
+        value = (value or "").strip()
+        if value == "":
+            return None
+        return float(value)
+
+    def _parse_required_float(self, value: str):
+        value = (value or "").strip()
+        if value == "":
+            raise ValueError("Value cannot be blank.")
+        return float(value)
+
+    def _sync_abs_from_factor(self, abs_var, factor_var):
+        base_lr = self.learning_rate_var.get()
+        if base_lr <= 0:
+            return
+        factor_text = factor_var.get().strip()
+        if factor_text == "":
+            return
+        factor = float(factor_text)
+        abs_var.set(self._format_float(base_lr * factor))
+
+    def _sync_factor_from_abs(self, abs_var, factor_var):
+        base_lr = self.learning_rate_var.get()
+        if base_lr <= 0:
+            return
+        abs_text = abs_var.get().strip()
+        if abs_text == "":
+            return
+        abs_value = float(abs_text)
+        factor_var.set(self._format_float(abs_value / base_lr))
+
+    def _sync_all_abs_from_base_and_factors(self):
+        self._sync_abs_from_factor(self.lr_start_var, self.lr_start_factor_var)
+        self._sync_abs_from_factor(self.lr_end_var, self.lr_end_factor_var)
+        self._sync_abs_from_factor(self.lr_warmup_start_var, self.lr_warmup_start_factor_var)
+
+    def _with_lr_sync_guard(self, fn):
+        if self._lr_sync_guard:
+            return
+        self._lr_sync_guard = True
+        try:
+            fn()
+        except Exception:
+            pass
+        finally:
+            self._lr_sync_guard = False
+
+    def _setup_lr_sync(self):
+        def on_learning_rate_changed(*_):
+            self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
+
+        def on_lr_start_abs_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_factor_from_abs(self.lr_start_var, self.lr_start_factor_var)
+            )
+
+        def on_lr_start_factor_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_abs_from_factor(self.lr_start_var, self.lr_start_factor_var)
+            )
+
+        def on_lr_end_abs_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_factor_from_abs(self.lr_end_var, self.lr_end_factor_var)
+            )
+
+        def on_lr_end_factor_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_abs_from_factor(self.lr_end_var, self.lr_end_factor_var)
+            )
+
+        def on_lr_warmup_start_abs_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_factor_from_abs(self.lr_warmup_start_var, self.lr_warmup_start_factor_var)
+            )
+
+        def on_lr_warmup_start_factor_changed(*_):
+            self._with_lr_sync_guard(
+                lambda: self._sync_abs_from_factor(self.lr_warmup_start_var, self.lr_warmup_start_factor_var)
+            )
+
+        self.learning_rate_var.trace_add("write", on_learning_rate_changed)
+
+        self.lr_start_var.trace_add("write", on_lr_start_abs_changed)
+        self.lr_start_factor_var.trace_add("write", on_lr_start_factor_changed)
+
+        self.lr_end_var.trace_add("write", on_lr_end_abs_changed)
+        self.lr_end_factor_var.trace_add("write", on_lr_end_factor_changed)
+
+        self.lr_warmup_start_var.trace_add("write", on_lr_warmup_start_abs_changed)
+        self.lr_warmup_start_factor_var.trace_add("write", on_lr_warmup_start_factor_changed)
+
+        self._sync_all_abs_from_base_and_factors()
 
     def _add_field(self, parent, row, field):
         label = field["label"]
@@ -113,6 +227,37 @@ class TextualInversionTrainingUI:
             "label": label_widget,
             "input": widget,
             "browse": browse_button,
+            "help": help_widget,
+            "row": row,
+            "parent": parent,
+        }
+
+    def _add_inline_lr_field(self, parent, row, label_text, abs_var, factor_var, help_text):
+        label_widget = ttk.Label(parent, text=label_text)
+        label_widget.grid(row=row, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+
+        inline_frame = ttk.Frame(parent)
+        inline_frame.grid(row=row, column=1, padx=(0, 5), pady=2, sticky=tk.W)
+
+        abs_label = ttk.Label(inline_frame, text="Abs")
+        abs_label.pack(side=tk.LEFT)
+
+        abs_entry = ttk.Entry(inline_frame, textvariable=abs_var, width=14)
+        abs_entry.pack(side=tk.LEFT, padx=(4, 12))
+
+        factor_label = ttk.Label(inline_frame, text="Factor")
+        factor_label.pack(side=tk.LEFT)
+
+        factor_entry = ttk.Entry(inline_frame, textvariable=factor_var, width=12)
+        factor_entry.pack(side=tk.LEFT, padx=(4, 0))
+
+        help_widget = ttk.Label(parent, text=help_text)
+        help_widget.grid(row=row, column=3, sticky=tk.W, padx=(5, 0), pady=2)
+
+        self._dynamic_widgets[label_text] = {
+            "label": label_widget,
+            "input": inline_frame,
+            "browse": None,
             "help": help_widget,
             "row": row,
             "parent": parent,
@@ -169,6 +314,15 @@ class TextualInversionTrainingUI:
             lr_scheduler=self.lr_scheduler_var.get().strip(),
             lr_warmup_steps=self.lr_warmup_steps_var.get(),
             lr_num_cycles=self.lr_num_cycles_var.get(),
+
+            lr_start=self._parse_optional_float(self.lr_start_var.get()),
+            lr_end=self._parse_optional_float(self.lr_end_var.get()),
+            lr_warmup_start=self._parse_optional_float(self.lr_warmup_start_var.get()),
+
+            lr_start_factor=self._parse_required_float(self.lr_start_factor_var.get()),
+            lr_end_factor=self._parse_required_float(self.lr_end_factor_var.get()),
+            lr_warmup_start_factor=self._parse_required_float(self.lr_warmup_start_factor_var.get()),
+            lr_polynomial_power=self.lr_polynomial_power_var.get(),
 
             logging_steps=self.logging_steps_var.get(),
             save_steps=self.save_steps_var.get(),
@@ -229,6 +383,15 @@ class TextualInversionTrainingUI:
             "lr_warmup_steps": self.lr_warmup_steps_var,
             "lr_num_cycles": self.lr_num_cycles_var,
 
+            "lr_start": self.lr_start_var,
+            "lr_end": self.lr_end_var,
+            "lr_warmup_start": self.lr_warmup_start_var,
+
+            "lr_start_factor": self.lr_start_factor_var,
+            "lr_end_factor": self.lr_end_factor_var,
+            "lr_warmup_start_factor": self.lr_warmup_start_factor_var,
+            "lr_polynomial_power": self.lr_polynomial_power_var,
+
             "logging_steps": self.logging_steps_var,
             "save_steps": self.save_steps_var,
             "preview_steps": self.preview_steps_var,
@@ -245,34 +408,37 @@ class TextualInversionTrainingUI:
             "enable_xformers": self.enable_xformers_var,
         }
 
-        for key, var in field_map.items():
-            if key not in settings:
-                continue
-
-            value = settings[key]
-
-            # Normalize nulls for string vars
-            if isinstance(var, tk.StringVar):
-                var.set("" if value is None else str(value))
-            elif isinstance(var, tk.BooleanVar):
-                var.set(bool(value))
-            elif isinstance(var, tk.IntVar):
-                if value is None or value == "":
+        self._lr_sync_guard = True
+        try:
+            for key, var in field_map.items():
+                if key not in settings:
                     continue
-                var.set(int(value))
-            elif isinstance(var, tk.DoubleVar):
-                if value is None or value == "":
-                    continue
-                var.set(float(value))
-            else:
-                var.set(value)
 
-    def _update_lr_num_cycles_visibility(self, *args):
-        widgets = self._dynamic_widgets.get("LR Num Cycles:")
+                value = settings[key]
+
+                if isinstance(var, tk.StringVar):
+                    var.set("" if value is None else str(value))
+                elif isinstance(var, tk.BooleanVar):
+                    var.set(bool(value))
+                elif isinstance(var, tk.IntVar):
+                    if value is None or value == "":
+                        continue
+                    var.set(int(value))
+                elif isinstance(var, tk.DoubleVar):
+                    if value is None or value == "":
+                        continue
+                    var.set(float(value))
+                else:
+                    var.set(value)
+        finally:
+            self._lr_sync_guard = False
+
+        self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
+
+    def _set_widget_visibility(self, field_label, show):
+        widgets = self._dynamic_widgets.get(field_label)
         if not widgets:
             return
-
-        show = self.lr_scheduler_var.get().strip() == "cosine_with_restarts"
 
         for key in ("label", "input", "browse", "help"):
             w = widgets.get(key)
@@ -282,6 +448,12 @@ class TextualInversionTrainingUI:
                 w.grid()
             else:
                 w.grid_remove()
+
+    def _update_lr_scheduler_visibility(self, *args):
+        scheduler = self.lr_scheduler_var.get().strip()
+
+        self._set_widget_visibility("LR Num Cycles:", scheduler == "cosine_with_restarts")
+        self._set_widget_visibility("LR Polynomial Power:", scheduler == "polynomial")
 
     def load_settings_from_json(self):
         file_path = filedialog.askopenfilename(
@@ -372,7 +544,7 @@ class TextualInversionTrainingUI:
         ]
 
         training_fields = [
-            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "help": "Optimizer learning rate"},
+            {"label": "Learning Rate:", "var": self.learning_rate_var, "width": 12, "help": "Optimizer base learning rate"},
             {"label": "Train Batch Size:", "var": self.train_batch_size_var, "width": 12, "help": "Batch size for training", "type": "combo", "values": [1, 2, 4, 8, 16]},
             {"label": "Max Train Steps:", "var": self.max_train_steps_var, "width": 12, "help": "If > 0, overrides epochs"},
             {"label": "Num Train Epochs:", "var": self.num_train_epochs_var, "width": 12, "help": "Used if max_train_steps <= 0"},
@@ -394,13 +566,6 @@ class TextualInversionTrainingUI:
             {"label": "Resolution:", "var": self.resolution_var, "width": 12, "help": "Training image resolution", "type": "combo", "values": [256, 384, 512, 640, 768, 1024]},
             {"label": "Caption Prefix:", "var": self.caption_prefix_var, "width": 40, "help": "Default prompt prefix"},
             {"label": "Validation Samples:", "var": self.validation_samples_to_check_var, "width": 12, "help": "Dataset token validation sample count"},
-        ]
-
-        scheduler_fields = [
-            {"label": "LR Scheduler:", "var": self.lr_scheduler_var, "width": 24, "help": "Learning rate schedule", "type": "combo",
-             "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"]},
-            {"label": "LR Warmup Steps:", "var": self.lr_warmup_steps_var, "width": 12, "help": "Warmup steps before main LR schedule"},
-            {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "help": "Used by cosine_with_restarts"},
         ]
 
         precision_fields = [
@@ -426,7 +591,6 @@ class TextualInversionTrainingUI:
             ("Training Core", training_fields),
             ("Optimizer", optimizer_fields),
             ("Image / Dataset Processing", dataset_fields),
-            ("LR Scheduler", scheduler_fields),
             ("Precision", precision_fields),
             ("Logging / Saving / Preview", logging_fields),
             ("Early Stopping", early_stop_fields),
@@ -442,6 +606,80 @@ class TextualInversionTrainingUI:
                 self._dynamic_widgets[field["label"]] = widgets
 
             row_index += 1
+
+        scheduler_frame = ttk.LabelFrame(self.main_frame, text="LR Scheduler", padding="10")
+        scheduler_frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
+
+        scheduler_fields_basic = [
+            {
+                "label": "LR Scheduler:",
+                "var": self.lr_scheduler_var,
+                "width": 24,
+                "help": "Learning rate schedule",
+                "type": "combo",
+                "values": ["constant", "constant_with_warmup", "linear", "cosine", "cosine_with_restarts", "polynomial"],
+            },
+            {
+                "label": "LR Warmup Steps:",
+                "var": self.lr_warmup_steps_var,
+                "width": 12,
+                "help": "Warmup steps before main LR schedule",
+            },
+        ]
+
+        for i, field in enumerate(scheduler_fields_basic):
+            widgets = self._add_field(scheduler_frame, i, field)
+            self._dynamic_widgets[field["label"]] = widgets
+
+        current_row = len(scheduler_fields_basic)
+
+        self._add_inline_lr_field(
+            scheduler_frame,
+            current_row,
+            "LR Start:",
+            self.lr_start_var,
+            self.lr_start_factor_var,
+            "Absolute value and relative factor are kept in sync"
+        )
+        current_row += 1
+
+        self._add_inline_lr_field(
+            scheduler_frame,
+            current_row,
+            "LR End:",
+            self.lr_end_var,
+            self.lr_end_factor_var,
+            "Absolute value and relative factor are kept in sync"
+        )
+        current_row += 1
+
+        self._add_inline_lr_field(
+            scheduler_frame,
+            current_row,
+            "LR Warmup Start:",
+            self.lr_warmup_start_var,
+            self.lr_warmup_start_factor_var,
+            "Absolute value and relative factor are kept in sync"
+        )
+        current_row += 1
+
+        widgets = self._add_field(
+            scheduler_frame,
+            current_row,
+            {"label": "LR Num Cycles:", "var": self.lr_num_cycles_var, "width": 12, "help": "Used by cosine_with_restarts"}
+        )
+        self._dynamic_widgets["LR Num Cycles:"] = widgets
+        current_row += 1
+
+        widgets = self._add_field(
+            scheduler_frame,
+            current_row,
+            {"label": "LR Polynomial Power:", "var": self.lr_polynomial_power_var, "width": 12, "help": "Used by polynomial schedule"}
+        )
+        self._dynamic_widgets["LR Polynomial Power:"] = widgets
+        current_row += 1
+
+        row_index += 1
 
         # extra buttons
         tools_frame = ttk.LabelFrame(self.main_frame, text="Utilities", padding="10")
@@ -469,8 +707,9 @@ class TextualInversionTrainingUI:
         row_index += 1
         self.button_frame_row = row_index
         self._setup_bottom_controls()
-        self.lr_scheduler_var.trace_add("write", self._update_lr_num_cycles_visibility)
-        self._update_lr_num_cycles_visibility()
+
+        self.lr_scheduler_var.trace_add("write", self._update_lr_scheduler_visibility)
+        self._update_lr_scheduler_visibility()
 
     def set_workers_to_cpu(self):
         cpu_count = os.cpu_count() or 2
@@ -550,7 +789,11 @@ class TextualInversionTrainingUI:
             messagebox.showerror("Missing Dependency", "matplotlib is required for real-time loss graph.")
             return
 
-        args = self._build_args()
+        try:
+            args = self._build_args()
+        except ValueError as e:
+            messagebox.showerror("Invalid LR Input", f"Could not parse one or more LR values.\n\nError: {e}")
+            return
 
         if not args.dataset_dir or not os.path.isdir(args.dataset_dir):
             messagebox.showerror("Invalid Dataset", "Please select a valid dataset folder.")
@@ -668,7 +911,6 @@ class TextualInversionTrainingUI:
             def update():
                 loss_steps.append(step)
                 loss_values.append(loss)
-
                 loss_line.set_data(loss_steps, loss_values)
                 ax.relim()
                 ax.autoscale_view()
@@ -764,6 +1006,20 @@ class TextualInversionTrainingUI:
         self.lr_warmup_steps_var.set(100)
         self.lr_num_cycles_var.set(1)
 
+        self._lr_sync_guard = True
+        try:
+            self.lr_start_var.set("0.0005")
+            self.lr_end_var.set("0.0005")
+            self.lr_warmup_start_var.set("0.0")
+
+            self.lr_start_factor_var.set("1.0")
+            self.lr_end_factor_var.set("1.0")
+            self.lr_warmup_start_factor_var.set("0.0")
+        finally:
+            self._lr_sync_guard = False
+
+        self.lr_polynomial_power_var.set(1.0)
+
         self.logging_steps_var.set(10)
         self.save_steps_var.set(200)
         self.preview_steps_var.set(100)
@@ -778,6 +1034,9 @@ class TextualInversionTrainingUI:
         self.enable_vae_slicing_var.set(False)
         self.enable_vae_tiling_var.set(False)
         self.enable_xformers_var.set(False)
+
+        self._with_lr_sync_guard(self._sync_all_abs_from_base_and_factors)
+        self._update_lr_scheduler_visibility()
 
     def on_main_window_close(self):
         if self._current_runner and self._current_runner.is_running():

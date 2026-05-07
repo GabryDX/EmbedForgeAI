@@ -17,9 +17,21 @@ from glob import glob
 
 # Import shared training utilities
 try:
-    from .training_utils import get_lr_lambda, set_seed, CaptionedImageDataset, RepeatedDataset
+    from .training_utils import (
+        get_lr_lambda,
+        resolve_lr_values,
+        set_seed,
+        CaptionedImageDataset,
+        RepeatedDataset,
+    )
 except ImportError:
-    from training_utils import get_lr_lambda, set_seed, CaptionedImageDataset, RepeatedDataset
+    from training_utils import (
+        get_lr_lambda,
+        resolve_lr_values,
+        set_seed,
+        CaptionedImageDataset,
+        RepeatedDataset,
+    )
 
 
 class TextualInversionTrainer:
@@ -108,7 +120,9 @@ class TextualInversionTrainer:
                 raise ValueError("--initializer_token must map to exactly one token.")
             init_token_id = init_ids[0]
             with torch.no_grad():
-                self.embedding_layer.weight[self.token_id] = self.embedding_layer.weight[init_token_id].detach().clone()
+                self.embedding_layer.weight[self.token_id] = (
+                    self.embedding_layer.weight[init_token_id].detach().clone()
+                )
 
         # Save original embeddings so we can restore non-placeholder rows
         # Snapshot original embeddings after resize/init
@@ -171,11 +185,33 @@ class TextualInversionTrainer:
                 f"using max_train_steps."
             )
 
+        self.lr_config = resolve_lr_values(
+            base_lr=args.learning_rate,
+            lr_start=args.lr_start,
+            lr_end=args.lr_end,
+            lr_warmup_start=args.lr_warmup_start,
+            lr_start_factor=args.lr_start_factor,
+            lr_end_factor=args.lr_end_factor,
+            lr_warmup_start_factor=args.lr_warmup_start_factor,
+        )
+
+        logging.info(
+            "LR schedule resolved: base_lr=%.8f, warmup_start=%.8f, start=%.8f, end=%.8f",
+            self.lr_config["base_lr"],
+            self.lr_config["warmup_start"],
+            self.lr_config["start"],
+            self.lr_config["end"],
+        )
+
         lr_lambda = get_lr_lambda(
             scheduler_name=args.lr_scheduler,
             num_warmup_steps=args.lr_warmup_steps,
             num_training_steps=self.args.max_train_steps,
             num_cycles=args.lr_num_cycles,
+            start_factor=self.lr_config["start_factor"],
+            end_factor=self.lr_config["end_factor"],
+            warmup_start_factor=self.lr_config["warmup_start_factor"],
+            polynomial_power=args.lr_polynomial_power,
         )
         self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
 
@@ -183,7 +219,11 @@ class TextualInversionTrainer:
 
     def _load_pretrained_model(self):
         # Custom logic: if model id, download to model/step5 and always load from there
-        model_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "models", "step5")
+        model_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+            "models",
+            "step5",
+        )
         os.makedirs(model_dir, exist_ok=True)
         model_path = model_dir
         pretrained = self.args.pretrained_model_name_or_path
@@ -326,8 +366,11 @@ class TextualInversionTrainer:
             "effective_dataset_size": len(self.dataset),
             "repeats": self.args.repeats,
             "num_update_steps_per_epoch": self.num_update_steps_per_epoch,
-            "num_trainable_parameters": int(sum(p.numel() for p in [self.embedding_layer.weight] if p.requires_grad)),
+            "num_trainable_parameters": int(
+                sum(p.numel() for p in [self.embedding_layer.weight] if p.requires_grad)
+            ),
             "model_name_or_path": self.args.pretrained_model_name_or_path,
+            "resolved_learning_rate": getattr(self, "lr_config", None),
             "timestamp": datetime.utcnow().isoformat() + "Z",
         }
 
@@ -555,10 +598,61 @@ def main():
     parser.add_argument("--num_workers", type=int, default=2, help="Dataloader workers")
     parser.add_argument("--mixed_precision", type=str, default="fp16", choices=["no", "fp16", "bf16"])
 
-    parser.add_argument("--lr_scheduler", type=str, default="constant_with_warmup",
-                        choices=["linear", "cosine", "cosine_with_restarts", "polynomial", "constant", "constant_with_warmup"])
+    parser.add_argument(
+        "--lr_scheduler",
+        type=str,
+        default="constant_with_warmup",
+        choices=["linear", "cosine", "cosine_with_restarts", "polynomial", "constant", "constant_with_warmup"]
+    )
     parser.add_argument("--lr_warmup_steps", type=int, default=100)
     parser.add_argument("--lr_num_cycles", type=int, default=1)
+
+    # Absolute LR values
+    parser.add_argument(
+        "--lr_start",
+        type=float,
+        default=None,
+        help="Absolute LR at start of main schedule. Overrides --lr_start_factor."
+    )
+    parser.add_argument(
+        "--lr_end",
+        type=float,
+        default=None,
+        help="Absolute LR at end of main schedule. Overrides --lr_end_factor."
+    )
+    parser.add_argument(
+        "--lr_warmup_start",
+        type=float,
+        default=None,
+        help="Absolute LR at first warmup step. Overrides --lr_warmup_start_factor."
+    )
+
+    # Relative LR factors
+    parser.add_argument(
+        "--lr_start_factor",
+        type=float,
+        default=1.0,
+        help="LR multiplier at start of main schedule, relative to --learning_rate."
+    )
+    parser.add_argument(
+        "--lr_end_factor",
+        type=float,
+        default=1.0,
+        help="LR multiplier at end of main schedule, relative to --learning_rate."
+    )
+    parser.add_argument(
+        "--lr_warmup_start_factor",
+        type=float,
+        default=0.0,
+        help="LR multiplier at start of warmup, relative to --learning_rate."
+    )
+
+    parser.add_argument(
+        "--lr_polynomial_power",
+        type=float,
+        default=1.0,
+        help="Power for polynomial LR interpolation."
+    )
 
     parser.add_argument("--logging_steps", type=int, default=10)
     parser.add_argument("--save_steps", type=int, default=200)
