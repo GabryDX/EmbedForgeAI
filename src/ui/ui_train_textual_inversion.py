@@ -18,6 +18,8 @@ class TextualInversionTrainingUI:
         self.v_scrollbar = None
         self._canvas_window = None
 
+        self._dynamic_widgets = {}
+
         self._init_vars()
         self.setup_ui()
 
@@ -83,7 +85,8 @@ class TextualInversionTrainingUI:
         help_text = field.get("help", "")
         field_type = field.get("type", "entry")
 
-        ttk.Label(parent, text=label).grid(row=row, column=0, sticky=tk.W, padx=(0, 5), pady=2)
+        label_widget = ttk.Label(parent, text=label)
+        label_widget.grid(row=row, column=0, sticky=tk.W, padx=(0, 5), pady=2)
 
         if field_type == "combo":
             widget = ttk.Combobox(
@@ -98,10 +101,22 @@ class TextualInversionTrainingUI:
 
         widget.grid(row=row, column=1, padx=(0, 5), pady=2, sticky=tk.W)
 
+        browse_button = None
         if browse_func:
-            ttk.Button(parent, text="Browse", command=browse_func).grid(row=row, column=2, padx=(0, 5), pady=2)
+            browse_button = ttk.Button(parent, text="Browse", command=browse_func)
+            browse_button.grid(row=row, column=2, padx=(0, 5), pady=2)
 
-        ttk.Label(parent, text=help_text).grid(row=row, column=3, sticky=tk.W, padx=(5, 0), pady=2)
+        help_widget = ttk.Label(parent, text=help_text)
+        help_widget.grid(row=row, column=3, sticky=tk.W, padx=(5, 0), pady=2)
+
+        return {
+            "label": label_widget,
+            "input": widget,
+            "browse": browse_button,
+            "help": help_widget,
+            "row": row,
+            "parent": parent,
+        }
 
     def _setup_bottom_controls(self):
         button_frame = ttk.Frame(self.main_frame)
@@ -153,7 +168,7 @@ class TextualInversionTrainingUI:
 
             lr_scheduler=self.lr_scheduler_var.get().strip(),
             lr_warmup_steps=self.lr_warmup_steps_var.get(),
-            lr_num_cycles=self.lr_num_cycles_var.get(),
+            lr_num_cycles=self.lr_num_cycles_var.get() if lr_scheduler == "cosine_with_restarts" else None,
 
             logging_steps=self.logging_steps_var.get(),
             save_steps=self.save_steps_var.get(),
@@ -251,6 +266,22 @@ class TextualInversionTrainingUI:
                 var.set(float(value))
             else:
                 var.set(value)
+
+    def _update_lr_num_cycles_visibility(self, *args):
+        widgets = self._dynamic_widgets.get("LR Num Cycles:")
+        if not widgets:
+            return
+
+        show = self.lr_scheduler_var.get().strip() == "cosine_with_restarts"
+
+        for key in ("label", "input", "browse", "help"):
+            w = widgets.get(key)
+            if w is None:
+                continue
+            if show:
+                w.grid()
+            else:
+                w.grid_remove()
 
     def load_settings_from_json(self):
         file_path = filedialog.askopenfilename(
@@ -407,7 +438,8 @@ class TextualInversionTrainingUI:
             frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
 
             for i, field in enumerate(section_fields):
-                self._add_field(frame, i, field)
+                widgets = self._add_field(frame, i, field)
+                self._dynamic_widgets[field["label"]] = widgets
 
             row_index += 1
 
@@ -437,6 +469,8 @@ class TextualInversionTrainingUI:
         row_index += 1
         self.button_frame_row = row_index
         self._setup_bottom_controls()
+        self.lr_scheduler_var.trace_add("write", self._update_lr_num_cycles_visibility)
+        self._update_lr_num_cycles_visibility()
 
     def set_workers_to_cpu(self):
         cpu_count = os.cpu_count() or 2
