@@ -48,18 +48,45 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
 
     def load_pipeline(self):
         model_path = self._load_pretrained_model()
+
+        # Load safely in FP32 first
         pipe = StableDiffusionPipeline.from_pretrained(
             model_path,
-            torch_dtype=self.weight_dtype,
+            torch_dtype=torch.float32,
             safety_checker=None,
             requires_safety_checker=False,
         ).to(self.device)
-        logging.info("Loaded model family: SD1.5-compatible")
+
+        # Cast only frozen, heavy modules to lower precision
+        if self.args.mixed_precision == "fp16":
+            pipe.vae.to(device=self.device, dtype=torch.float16)
+            pipe.unet.to(device=self.device, dtype=torch.float16)
+            pipe.text_encoder.to(device=self.device, dtype=torch.float32)
+
+        elif self.args.mixed_precision == "bf16":
+            pipe.vae.to(device=self.device, dtype=torch.bfloat16)
+            pipe.unet.to(device=self.device, dtype=torch.bfloat16)
+            pipe.text_encoder.to(device=self.device, dtype=torch.float32)
+
+        else:
+            pipe.vae.to(device=self.device, dtype=torch.float32)
+            pipe.unet.to(device=self.device, dtype=torch.float32)
+            pipe.text_encoder.to(device=self.device, dtype=torch.float32)
+
+        logging.info(
+            "Loaded model family: SD1.5-compatible | vae=%s | unet=%s | text_encoder=%s",
+            pipe.vae.dtype,
+            pipe.unet.dtype,
+            pipe.text_encoder.dtype,
+        )
         return pipe
 
     def freeze_base_models(self):
         self.tokenizer = self.pipe.tokenizer
         self.text_encoder = self.pipe.text_encoder
+
+        # Ensure text encoder remains FP32 for stable embedding training
+        self.text_encoder.to(device=self.device, dtype=torch.float32)
 
         self.vae.requires_grad_(False)
         self.unet.requires_grad_(False)
@@ -82,6 +109,11 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
             raise ValueError(f"Placeholder token mapped to unk token: {self.args.placeholder_token}")
 
         self.embedding_layer = self.text_encoder.get_input_embeddings()
+
+        # Important: keep trainable embedding weights in FP32
+        with torch.no_grad():
+            self.embedding_layer.weight.data = self.embedding_layer.weight.data.float()
+
         self.embedding_layer.weight.requires_grad_(True)
 
         if self.args.initializer_token:
@@ -89,6 +121,7 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
             if len(init_ids) != 1:
                 raise ValueError("--initializer_token must map to exactly one token.")
             init_token_id = init_ids[0]
+
             with torch.no_grad():
                 self.embedding_layer.weight[self.token_id] = (
                     self.embedding_layer.weight[init_token_id].detach().clone()
