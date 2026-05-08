@@ -170,6 +170,27 @@ class CaptionedImageDataset(Dataset):
     Each image can have an associated .txt file with its caption.
     Captions are processed to ensure the presence of a placeholder token.
 
+    Supports:
+    - SD1.x style single-tokenizer output
+    - SDXL dual-tokenizer output
+
+    If tokenizer_2 is provided and return_dual_token_ids=True, __getitem__ returns:
+        {
+            "pixel_values": ...,
+            "input_ids_1": ...,
+            "input_ids_2": ...,
+            "caption": ...,
+            "image_path": ...
+        }
+
+    Otherwise it returns:
+        {
+            "pixel_values": ...,
+            "input_ids": ...,
+            "caption": ...,
+            "image_path": ...
+        }
+
     Args:
         folder (str): Path to the folder containing images and captions.
         tokenizer: Tokenizer to use for processing captions.
@@ -178,6 +199,8 @@ class CaptionedImageDataset(Dataset):
         center_crop (bool, optional): Whether to center crop images before resizing. Default is False.
         ensure_placeholder (bool, optional): Whether to ensure placeholder_token is in the caption. Default is True.
         caption_prefix (str, optional): Prefix to add to captions. Default is "a photo of".
+        tokenizer_2 (optional): Second tokenizer for dual-tokenizer support. Default is None.
+        return_dual_token_ids (bool, optional): Whether to return input IDs for both tokenizers. Default is False.
     """
     def __init__(
         self,
@@ -188,16 +211,24 @@ class CaptionedImageDataset(Dataset):
         center_crop=False,
         ensure_placeholder=True,
         caption_prefix="a photo of",
+        tokenizer_2=None,
+        return_dual_token_ids=False,
     ):
         self.samples = []
         self.tokenizer = tokenizer
+        self.tokenizer_2 = tokenizer_2
+        self.return_dual_token_ids = bool(return_dual_token_ids and tokenizer_2 is not None)
+
         self.placeholder_token = placeholder_token
         self.size = size
         self.center_crop = center_crop
         self.ensure_placeholder = ensure_placeholder
         self.caption_prefix = caption_prefix
 
-        for fname in os.listdir(folder):
+        if not os.path.isdir(folder):
+            raise ValueError(f"Dataset folder does not exist: {folder}")
+
+        for fname in sorted(os.listdir(folder)):
             if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")):
                 img_path = os.path.join(folder, fname)
                 txt_path = os.path.splitext(img_path)[0] + ".txt"
@@ -265,6 +296,15 @@ class CaptionedImageDataset(Dataset):
 
         return image
 
+    def _tokenize(self, tokenizer, caption):
+        return tokenizer(
+            caption,
+            truncation=True,
+            padding="max_length",
+            max_length=tokenizer.model_max_length,
+            return_tensors="pt",
+        ).input_ids[0]
+
     def __len__(self):
         """
         Returns the number of samples in the dataset.
@@ -291,13 +331,19 @@ class CaptionedImageDataset(Dataset):
         img_path, caption = self.samples[idx]
         image = self._load_image(img_path)
 
-        input_ids = self.tokenizer(
-            caption,
-            truncation=True,
-            padding="max_length",
-            max_length=self.tokenizer.model_max_length,
-            return_tensors="pt",
-        ).input_ids[0]
+        if self.return_dual_token_ids:
+            input_ids_1 = self._tokenize(self.tokenizer, caption)
+            input_ids_2 = self._tokenize(self.tokenizer_2, caption)
+
+            return {
+                "pixel_values": image,
+                "input_ids_1": input_ids_1,
+                "input_ids_2": input_ids_2,
+                "caption": caption,
+                "image_path": img_path,
+            }
+
+        input_ids = self._tokenize(self.tokenizer, caption)
 
         return {
             "pixel_values": image,

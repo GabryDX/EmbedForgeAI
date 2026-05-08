@@ -1,0 +1,430 @@
+import json
+import logging
+import math
+import os
+from contextlib import nullcontext
+from datetime import datetime
+
+import torch
+from PIL import Image
+from torch.utils.data import DataLoader
+from tqdm import tqdm
+from diffusers import DDPMScheduler
+
+# Import shared training utilities
+try:
+    from .training_utils import (
+        get_lr_lambda,
+        resolve_lr_values,
+        set_seed,
+        RepeatedDataset,
+    )
+except ImportError:
+    from training_utils import (
+        get_lr_lambda,
+        resolve_lr_values,
+        set_seed,
+        RepeatedDataset,
+    )
+
+
+class BaseTextualInversionTrainer:
+    model_family = "base"
+
+    def __init__(self, args):
+        self.args = args
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+        set_seed(args.seed)
+        os.makedirs(args.output_dir, exist_ok=True)
+
+        self.embeddings_dir = os.path.join(args.output_dir, "embeddings")
+        self.previews_dir = os.path.join(args.output_dir, "previews")
+        os.makedirs(self.embeddings_dir, exist_ok=True)
+        os.makedirs(self.previews_dir, exist_ok=True)
+
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self._setup_precision()
+
+        logging.info("Loading diffusion pipeline...")
+        self.pipe = self.load_pipeline()
+
+        self._enable_memory_optimizations()
+
+        self.vae = self.pipe.vae
+        self.unet = self.pipe.unet
+        self.noise_scheduler = DDPMScheduler.from_config(self.pipe.scheduler.config)
+
+        self.freeze_base_models()
+        self.setup_embeddings()
+
+        self.scaler = torch.amp.GradScaler("cuda", enabled=self.use_grad_scaler)
+
+        self.base_dataset = self.build_base_dataset()
+        if len(self.base_dataset) == 0:
+            raise ValueError(f"No training samples found in dataset_dir={args.dataset_dir}")
+
+        self.dataset = RepeatedDataset(self.base_dataset, repeats=args.repeats)
+        self.validate_dataset_token_usage()
+
+        self.dataloader = DataLoader(
+            self.dataset,
+            batch_size=args.train_batch_size,
+            shuffle=True,
+            drop_last=True,
+            num_workers=args.num_workers,
+            pin_memory=(self.device.type == "cuda"),
+            persistent_workers=(args.num_workers > 0),
+        )
+
+        self.num_update_steps_per_epoch = max(
+            1, math.ceil(len(self.dataloader) / args.gradient_accumulation_steps)
+        )
+
+        if args.max_train_steps is None or args.max_train_steps <= 0:
+            if args.num_train_epochs is None or args.num_train_epochs <= 0:
+                raise ValueError("You must provide either --max_train_steps > 0 or --num_train_epochs > 0")
+            self.args.max_train_steps = args.num_train_epochs * self.num_update_steps_per_epoch
+            logging.info(
+                f"Derived max_train_steps={self.args.max_train_steps} from "
+                f"num_train_epochs={args.num_train_epochs}"
+            )
+        elif args.num_train_epochs is not None and args.num_train_epochs > 0:
+            logging.info(
+                f"Both max_train_steps={args.max_train_steps} and num_train_epochs={args.num_train_epochs} set; "
+                f"using max_train_steps."
+            )
+
+        self.lr_config = resolve_lr_values(
+            base_lr=args.learning_rate,
+            lr_start=args.lr_start,
+            lr_end=args.lr_end,
+            lr_warmup_start=args.lr_warmup_start,
+            lr_start_factor=args.lr_start_factor,
+            lr_end_factor=args.lr_end_factor,
+            lr_warmup_start_factor=args.lr_warmup_start_factor,
+        )
+
+        logging.info(
+            "LR schedule resolved: base_lr=%.8f, warmup_start=%.8f, start=%.8f, end=%.8f",
+            self.lr_config["base_lr"],
+            self.lr_config["warmup_start"],
+            self.lr_config["start"],
+            self.lr_config["end"],
+        )
+
+        self.optimizer = torch.optim.AdamW(
+            self.get_trainable_embedding_params(),
+            lr=args.learning_rate,
+            betas=(args.adam_beta1, args.adam_beta2),
+            weight_decay=args.weight_decay,
+            eps=args.adam_epsilon,
+        )
+
+        lr_lambda = get_lr_lambda(
+            scheduler_name=args.lr_scheduler,
+            num_warmup_steps=args.lr_warmup_steps,
+            num_training_steps=self.args.max_train_steps,
+            num_cycles=args.lr_num_cycles,
+            start_factor=self.lr_config["start_factor"],
+            end_factor=self.lr_config["end_factor"],
+            warmup_start_factor=self.lr_config["warmup_start_factor"],
+            polynomial_power=args.lr_polynomial_power,
+        )
+        self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
+
+        self.save_metadata()
+
+    def _setup_precision(self):
+        if self.device.type == "cuda":
+            if self.args.mixed_precision == "fp16":
+                self.weight_dtype = torch.float16
+                self.amp_dtype = torch.float16
+                self.use_amp = True
+                self.use_grad_scaler = True
+            elif self.args.mixed_precision == "bf16":
+                self.weight_dtype = torch.bfloat16
+                self.amp_dtype = torch.bfloat16
+                self.use_amp = True
+                self.use_grad_scaler = False
+            else:
+                self.weight_dtype = torch.float32
+                self.amp_dtype = None
+                self.use_amp = False
+                self.use_grad_scaler = False
+        else:
+            self.weight_dtype = torch.float32
+            self.amp_dtype = None
+            self.use_amp = False
+            self.use_grad_scaler = False
+
+    def _enable_memory_optimizations(self):
+        if self.args.enable_attention_slicing:
+            try:
+                self.pipe.enable_attention_slicing()
+                logging.info("Enabled attention slicing")
+            except Exception as e:
+                logging.warning(f"Could not enable attention slicing: {e}")
+
+        if self.args.enable_vae_slicing:
+            try:
+                self.pipe.vae.enable_slicing()
+                logging.info("Enabled VAE slicing")
+            except Exception as e:
+                logging.warning(f"Could not enable VAE slicing: {e}")
+
+        if self.args.enable_vae_tiling:
+            try:
+                self.pipe.vae.enable_tiling()
+                logging.info("Enabled VAE tiling")
+            except Exception as e:
+                logging.warning(f"Could not enable VAE tiling: {e}")
+
+        if self.args.enable_xformers:
+            try:
+                self.pipe.enable_xformers_memory_efficient_attention()
+                logging.info("Enabled xformers memory efficient attention")
+            except Exception as e:
+                logging.warning(f"Could not enable xformers: {e}")
+
+    def _safe_token_name(self):
+        token = self.args.placeholder_token or "token"
+        token = token.strip().strip("<>")
+        safe = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in token)
+        return safe or "token"
+
+    def _autocast_context(self):
+        if self.use_amp:
+            return torch.autocast(device_type=self.device.type, dtype=self.amp_dtype)
+        return nullcontext()
+
+    def _save_preview(self, global_step, call_cb):
+        try:
+            prompt = self.args.preview_prompt or f"a photo of {self.args.placeholder_token}"
+            with torch.no_grad():
+                with self._autocast_context():
+                    image = self.pipe(
+                        prompt,
+                        num_inference_steps=self.args.preview_inference_steps,
+                        guidance_scale=self.args.preview_guidance_scale,
+                    ).images[0]
+
+            image = image.resize((256, 256), Image.LANCZOS)
+            save_path = os.path.join(self.previews_dir, f"preview_step_{global_step}.png")
+            image.save(save_path)
+
+            call_cb("on_image", image, global_step)
+            logging.info(f"Saved preview image to {save_path}")
+        except Exception as e:
+            call_cb("on_log", f"Image error: {e}", "error")
+            logging.error(f"Image error: {e}")
+
+    def save_metadata(self):
+        metadata = {
+            **vars(self.args),
+            "device": str(self.device),
+            "torch_dtype": str(self.weight_dtype),
+            "model_family": self.model_family,
+            "base_dataset_size": len(self.base_dataset),
+            "effective_dataset_size": len(self.dataset),
+            "repeats": self.args.repeats,
+            "num_update_steps_per_epoch": self.num_update_steps_per_epoch,
+            "num_trainable_parameters": int(
+                sum(p.numel() for p in self.get_trainable_embedding_params() if p.requires_grad)
+            ),
+            "model_name_or_path": self.args.pretrained_model_name_or_path,
+            "resolved_learning_rate": getattr(self, "lr_config", None),
+            "timestamp": datetime.utcnow().isoformat() + "Z",
+        }
+        metadata.update(self.get_metadata_extra())
+
+        save_path = os.path.join(self.args.output_dir, "training_metadata.json")
+        with open(save_path, "w", encoding="utf-8") as f:
+            json.dump(metadata, f, indent=2, ensure_ascii=False)
+
+        logging.info(f"Saved metadata to {save_path}")
+
+    def train(self, callbacks=None, should_stop=None):
+        import traceback
+
+        callbacks = callbacks or {}
+        should_stop = should_stop or (lambda: False)
+
+        def call_cb(name, *args, **kwargs):
+            cb = callbacks.get(name)
+            if cb:
+                try:
+                    cb(*args, **kwargs)
+                except Exception:
+                    logging.warning(f"Callback {name} error:\n{traceback.format_exc()}")
+
+        try:
+            call_cb("on_status", "Start training...")
+            call_cb("on_progress", 0, self.args.max_train_steps)
+
+            mse_loss = torch.nn.MSELoss()
+            global_step = 0
+            accum_step = 0
+            self.optimizer.zero_grad(set_to_none=True)
+
+            best_loss = float("inf")
+            early_stop_counter = 0
+
+            progress_bar = tqdm(total=self.args.max_train_steps, desc=f"Training ({self.model_family})")
+
+            while global_step < self.args.max_train_steps:
+                for batch in self.dataloader:
+                    if should_stop() or global_step >= self.args.max_train_steps:
+                        break
+
+                    pixel_values = batch["pixel_values"].to(
+                        self.device,
+                        dtype=self.pipe.vae.dtype,
+                        non_blocking=True,
+                    )
+
+                    with torch.no_grad():
+                        latents = self.pipe.vae.encode(pixel_values).latent_dist.sample()
+                        latents = latents * self.pipe.vae.config.scaling_factor
+
+                    noise = torch.randn_like(latents)
+                    bsz = latents.shape[0]
+                    timesteps = torch.randint(
+                        0,
+                        self.noise_scheduler.config.num_train_timesteps,
+                        (bsz,),
+                        device=self.device,
+                    ).long()
+
+                    noisy_latents = self.noise_scheduler.add_noise(latents, noise, timesteps)
+
+                    with self._autocast_context():
+                        noise_pred = self.forward_model(batch, noisy_latents, timesteps)
+
+                        if self.noise_scheduler.config.prediction_type == "epsilon":
+                            target = noise
+                        elif self.noise_scheduler.config.prediction_type == "v_prediction":
+                            target = self.noise_scheduler.get_velocity(latents, noise, timesteps)
+                        else:
+                            raise ValueError(
+                                f"Unknown prediction type: {self.noise_scheduler.config.prediction_type}"
+                            )
+
+                        loss = mse_loss(noise_pred.float(), target.float())
+                        loss = loss / self.args.gradient_accumulation_steps
+
+                    if self.use_grad_scaler:
+                        self.scaler.scale(loss).backward()
+                    else:
+                        loss.backward()
+
+                    accum_step += 1
+
+                    if accum_step % self.args.gradient_accumulation_steps == 0:
+                        if self.use_grad_scaler:
+                            self.scaler.unscale_(self.optimizer)
+                            if self.args.max_grad_norm > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.get_trainable_embedding_params(),
+                                    self.args.max_grad_norm,
+                                )
+                            self.scaler.step(self.optimizer)
+                            self.scaler.update()
+                        else:
+                            if self.args.max_grad_norm > 0:
+                                torch.nn.utils.clip_grad_norm_(
+                                    self.get_trainable_embedding_params(),
+                                    self.args.max_grad_norm,
+                                )
+                            self.optimizer.step()
+
+                        self.lr_scheduler.step()
+                        self.optimizer.zero_grad(set_to_none=True)
+                        self.restore_non_placeholder_embeddings()
+
+                        global_step += 1
+                        progress_bar.update(1)
+                        call_cb("on_progress", global_step, self.args.max_train_steps)
+
+                        actual_loss = loss.item() * self.args.gradient_accumulation_steps
+                        current_lr = self.lr_scheduler.get_last_lr()[0]
+                        call_cb("on_loss", global_step, actual_loss)
+
+                        if self.args.early_stopping_patience > 0:
+                            if actual_loss < (best_loss - self.args.early_stopping_min_delta):
+                                best_loss = actual_loss
+                                early_stop_counter = 0
+                            else:
+                                early_stop_counter += 1
+
+                            if early_stop_counter >= self.args.early_stopping_patience:
+                                stop_msg = (
+                                    f"Early stopping triggered at step {global_step}. "
+                                    f"Best loss={best_loss:.6f}, current loss={actual_loss:.6f}"
+                                )
+                                call_cb("on_log", stop_msg, "warning")
+                                if "on_log" not in callbacks:
+                                    logging.warning(stop_msg)
+                                global_step = self.args.max_train_steps
+                                break
+
+                        if global_step % self.args.logging_steps == 0:
+                            msg = f"Step {global_step}: loss={actual_loss:.6f}, lr={current_lr:.8f}"
+                            call_cb("on_log", msg, "info")
+                            if "on_log" not in callbacks:
+                                logging.info(msg)
+
+                        if self.args.save_steps > 0 and global_step % self.args.save_steps == 0:
+                            self.save_embedding(global_step=global_step)
+
+                        if self.args.preview_steps > 0 and global_step % self.args.preview_steps == 0:
+                            self._save_preview(global_step, call_cb)
+
+            progress_bar.close()
+
+            call_cb("on_status", "Saving embedding...")
+            final_path = self.save_final_artifacts()
+
+            call_cb("on_log", f"Final embedding saved to {final_path}", "info")
+            call_cb("on_log", "Training complete.", "info")
+            call_cb("on_status", "Training Complete.")
+
+        except Exception as e:
+            call_cb("on_log", f"Error: {e}", "error")
+            if "on_log" not in callbacks:
+                logging.exception("Training failed")
+            raise
+
+    # Abstract-ish methods to implement in subclasses
+    def load_pipeline(self):
+        raise NotImplementedError
+
+    def freeze_base_models(self):
+        raise NotImplementedError
+
+    def setup_embeddings(self):
+        raise NotImplementedError
+
+    def build_base_dataset(self):
+        raise NotImplementedError
+
+    def validate_dataset_token_usage(self):
+        raise NotImplementedError
+
+    def get_trainable_embedding_params(self):
+        raise NotImplementedError
+
+    def restore_non_placeholder_embeddings(self):
+        raise NotImplementedError
+
+    def forward_model(self, batch, noisy_latents, timesteps):
+        raise NotImplementedError
+
+    def save_embedding(self, global_step=None):
+        raise NotImplementedError
+
+    def save_final_artifacts(self):
+        raise NotImplementedError
+
+    def get_metadata_extra(self):
+        return {}

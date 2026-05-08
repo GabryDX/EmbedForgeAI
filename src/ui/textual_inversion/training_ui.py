@@ -39,6 +39,7 @@ class TextualInversionTrainingUI:
     def _init_vars(self):
         self.dataset_folder_var = tk.StringVar(value=DEFAULTS["dataset_folder"])
         self.output_dir_var = tk.StringVar(value=DEFAULTS["output_dir"])
+        self.model_family_var = tk.StringVar(value=DEFAULTS["model_family"])
         self.pretrained_model_var = tk.StringVar(value=DEFAULTS["pretrained_model"])
         self.placeholder_token_var = tk.StringVar(value=DEFAULTS["placeholder_token"])
         self.initializer_token_var = tk.StringVar(value=DEFAULTS["initializer_token"])
@@ -95,6 +96,22 @@ class TextualInversionTrainingUI:
         self.enable_vae_slicing_var = tk.BooleanVar(value=DEFAULTS["enable_vae_slicing"])
         self.enable_vae_tiling_var = tk.BooleanVar(value=DEFAULTS["enable_vae_tiling"])
         self.enable_xformers_var = tk.BooleanVar(value=DEFAULTS["enable_xformers"])
+
+    def on_model_family_changed(self, *_args):
+        family = self.model_family_var.get().strip()
+
+        if family == "sdxl":
+            if self.pretrained_model_var.get().strip() in ("", "runwayml/stable-diffusion-v1-5"):
+                self.pretrained_model_var.set("stabilityai/stable-diffusion-xl-base-1.0")
+            if self.resolution_var.get() < 1024:
+                self.resolution_var.set(1024)
+        else:
+            if self.pretrained_model_var.get().strip() in ("", "stabilityai/stable-diffusion-xl-base-1.0"):
+                self.pretrained_model_var.set("runwayml/stable-diffusion-v1-5")
+            if self.resolution_var.get() == 1024:
+                self.resolution_var.set(512)
+
+        lr.schedule_lr_preview_update(self)
 
     def _add_field(self, parent, row, field):
         label = field["label"]
@@ -412,7 +429,10 @@ class TextualInversionTrainingUI:
         self._setup_bottom_controls()
 
         self.lr_scheduler_var.trace_add("write", lambda *_: lr.update_lr_scheduler_visibility(self))
+        self.model_family_var.trace_add("write", self.on_model_family_changed)
+
         lr.update_lr_scheduler_visibility(self)
+        self.on_model_family_changed()
 
     def set_workers_to_cpu(self):
         cpu_count = os.cpu_count() or 2

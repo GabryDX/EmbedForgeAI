@@ -11,6 +11,7 @@ def build_args(ui):
     return SimpleNamespace(
         dataset_dir=ui.dataset_folder_var.get().strip(),
         output_dir=ui.output_dir_var.get().strip(),
+        model_family=ui.model_family_var.get().strip(),
         pretrained_model_name_or_path=ui.pretrained_model_var.get().strip(),
         placeholder_token=ui.placeholder_token_var.get().strip(),
         initializer_token=ui.initializer_token_var.get().strip() or None,
@@ -74,6 +75,7 @@ def apply_settings_dict(ui, settings: dict):
     field_map = {
         "dataset_dir": ui.dataset_folder_var,
         "output_dir": ui.output_dir_var,
+        "model_family": ui.model_family_var,
         "pretrained_model_name_or_path": ui.pretrained_model_var,
         "placeholder_token": ui.placeholder_token_var,
         "initializer_token": ui.initializer_token_var,
@@ -159,6 +161,8 @@ def apply_settings_dict(ui, settings: dict):
 
     lr.with_lr_sync_guard(ui, lambda: lr.sync_all_abs_from_base_and_factors(ui))
     lr.schedule_lr_preview_update(ui)
+    if hasattr(ui, "on_model_family_changed"):
+        ui.on_model_family_changed()
 
 
 def load_settings_from_json(ui):
@@ -190,6 +194,7 @@ def load_settings_from_json(ui):
 def reset_all(ui):
     ui.dataset_folder_var.set(DEFAULTS["dataset_folder"])
     ui.output_dir_var.set(DEFAULTS["output_dir"])
+    ui.model_family_var.set(DEFAULTS["model_family"])
     ui.pretrained_model_var.set(DEFAULTS["pretrained_model"])
     ui.placeholder_token_var.set(DEFAULTS["placeholder_token"])
     ui.initializer_token_var.set(DEFAULTS["initializer_token"])
@@ -255,3 +260,6 @@ def reset_all(ui):
     lr.with_lr_sync_guard(ui, lambda: lr.sync_all_abs_from_base_and_factors(ui))
     lr.update_lr_scheduler_visibility(ui)
     lr.schedule_lr_preview_update(ui)
+
+    if hasattr(ui, "on_model_family_changed"):
+        ui.on_model_family_changed()

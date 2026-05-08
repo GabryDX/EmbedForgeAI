@@ -17,17 +17,32 @@ def stop_training(ui):
         poll_runner_finished(ui)
 
 
+def _resolve_trainer_class(args):
+    """
+    Return the correct trainer class based on args.model_family.
+    """
+    model_family = getattr(args, "model_family", None)
+
+    if model_family == "sdxl":
+        try:
+            from src.logic.textual_inversion.sdxl import SDXLTextualInversionTrainer
+            return SDXLTextualInversionTrainer
+        except ImportError as e:
+            raise ImportError(f"Could not import SDXL trainer: {e}")
+
+    # default to sd15 if not explicitly sdxl
+    try:
+        from src.logic.textual_inversion.sd15 import SD15TextualInversionTrainer
+        return SD15TextualInversionTrainer
+    except ImportError as e:
+        raise ImportError(f"Could not import SD1.5 trainer: {e}")
+
+
 def run_all(ui):
     from tkinter.scrolledtext import ScrolledText
 
     if ui._current_runner and ui._current_runner.is_running():
         messagebox.showwarning("Training Running", "A training job is already running.")
-        return
-
-    try:
-        from src.logic.textual_inversion.step5_train import TextualInversionTrainer
-    except ImportError:
-        messagebox.showerror("Import Error", "Could not import TextualInversionTrainer.")
         return
 
     try:
@@ -49,6 +64,12 @@ def run_all(ui):
         messagebox.showerror("Invalid LR Input", f"Could not parse one or more LR values.\n\nError: {e}")
         return
 
+    try:
+        TrainerClass = _resolve_trainer_class(args)
+    except ImportError as e:
+        messagebox.showerror("Import Error", str(e))
+        return
+
     if not args.dataset_dir or not os.path.isdir(args.dataset_dir):
         messagebox.showerror("Invalid Dataset", "Please select a valid dataset folder.")
         return
@@ -61,7 +82,7 @@ def run_all(ui):
         messagebox.showerror("Missing Model", "Pretrained model path or HF id is required.")
         return
 
-    if args.max_train_steps <= 0 and args.num_train_epochs <= 0:
+    if args.max_train_steps <= 0 and (args.num_train_epochs is None or args.num_train_epochs <= 0):
         messagebox.showerror(
             "Missing Training Length",
             "Set Max Train Steps > 0, or set Num Train Epochs > 0."
@@ -82,7 +103,7 @@ def run_all(ui):
     progress_frame = ttk.Frame(main_vframe)
     progress_frame.pack(fill=tk.X, padx=10, pady=5)
 
-    initial_max_steps = args.max_train_steps if args.max_train_steps > 0 else max(args.num_train_epochs, 1)
+    initial_max_steps = args.max_train_steps if args.max_train_steps and args.max_train_steps > 0 else max(getattr(args, "num_train_epochs", 1) or 1, 1)
 
     progress_label = ttk.Label(progress_frame, text=f"Progress: Step 0/{initial_max_steps}")
     progress_label.pack(side=tk.LEFT)
@@ -218,5 +239,5 @@ def run_all(ui):
 
     log_window.protocol("WM_DELETE_WINDOW", on_log_window_close)
 
-    ui._current_runner = TrainingRunner(TextualInversionTrainer, args, callbacks)
+    ui._current_runner = TrainingRunner(TrainerClass, args, callbacks)
     ui._current_runner.run()
