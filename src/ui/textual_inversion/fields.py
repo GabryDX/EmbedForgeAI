@@ -1,6 +1,15 @@
 def get_sections(ui):
     paths_fields = [
         {
+            "label": "Model Family:",
+            "var": ui.model_family_var,
+            "width": 18,
+            "browse": None,
+            "help": "Choose SD1.5 or SDXL trainer",
+            "type": "combo",
+            "values": ["sd15", "sdxl"],
+        },
+        {
             "label": "Dataset Folder:",
             "var": ui.dataset_folder_var,
             "width": 40,
@@ -19,7 +28,7 @@ def get_sections(ui):
             "var": ui.pretrained_model_var,
             "width": 40,
             "browse": None,
-            "help": "HuggingFace SD 1.5 model id or local path",
+            "help": "HuggingFace StableDiffusion model id or local path",
         },
         {
             "label": "Placeholder Token:",

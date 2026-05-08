@@ -1,6 +1,7 @@
 DEFAULTS = {
     "dataset_folder": "",
     "output_dir": "output_embedding",
+    "model_family": "sd15",
     "pretrained_model": "runwayml/stable-diffusion-v1-5",
     "placeholder_token": "",
     "initializer_token": "",
