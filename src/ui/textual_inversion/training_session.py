@@ -21,21 +21,51 @@ def _resolve_trainer_class(args):
     """
     Return the correct trainer class based on args.model_family.
     """
-    model_family = getattr(args, "model_family", None)
+    model_family = getattr(args, "model_family", "sd15")
 
-    if model_family == "sdxl":
-        try:
-            from src.logic.textual_inversion.sdxl import SDXLTextualInversionTrainer
-            return SDXLTextualInversionTrainer
-        except ImportError as e:
-            raise ImportError(f"Could not import SDXL trainer: {e}")
+    trainers = {
+        "sdxl": ("src.logic.textual_inversion.sdxl", "SDXLTextualInversionTrainer"),
+        "sd15": ("src.logic.textual_inversion.sd15", "SD15TextualInversionTrainer"),
+    }
 
-    # default to sd15 if not explicitly sdxl
+    module_name, class_name = trainers.get(model_family, trainers["sd15"])
+
     try:
-        from src.logic.textual_inversion.sd15 import SD15TextualInversionTrainer
-        return SD15TextualInversionTrainer
+        module = __import__(module_name, fromlist=[class_name])
+        return getattr(module, class_name)
     except ImportError as e:
-        raise ImportError(f"Could not import SD1.5 trainer: {e}")
+        raise ImportError(f"Could not import trainer for '{model_family}': {e}")
+
+
+def _validate_args(args):
+    checks = [
+        (
+            args.dataset_dir and os.path.isdir(args.dataset_dir),
+            "Invalid Dataset",
+            "Please select a valid dataset folder.",
+        ),
+        (
+            bool(args.placeholder_token),
+            "Missing Placeholder Token",
+            "Placeholder token is required.",
+        ),
+        (
+            bool(args.pretrained_model_name_or_path),
+            "Missing Model",
+            "Pretrained model path or HF id is required.",
+        ),
+        (
+            args.max_train_steps > 0 or (args.num_train_epochs is not None and args.num_train_epochs > 0),
+            "Missing Training Length",
+            "Set Max Train Steps > 0, or set Num Train Epochs > 0.",
+        ),
+    ]
+
+    for ok, title, msg in checks:
+        if not ok:
+            messagebox.showerror(title, msg)
+            return False
+    return True
 
 
 def run_all(ui):
@@ -70,28 +100,12 @@ def run_all(ui):
         messagebox.showerror("Import Error", str(e))
         return
 
-    if not args.dataset_dir or not os.path.isdir(args.dataset_dir):
-        messagebox.showerror("Invalid Dataset", "Please select a valid dataset folder.")
-        return
-
-    if not args.placeholder_token:
-        messagebox.showerror("Missing Placeholder Token", "Placeholder token is required.")
-        return
-
-    if not args.pretrained_model_name_or_path:
-        messagebox.showerror("Missing Model", "Pretrained model path or HF id is required.")
-        return
-
-    if args.max_train_steps <= 0 and (args.num_train_epochs is None or args.num_train_epochs <= 0):
-        messagebox.showerror(
-            "Missing Training Length",
-            "Set Max Train Steps > 0, or set Num Train Epochs > 0."
-        )
+    if not _validate_args(args):
         return
 
     log_window = tk.Toplevel(ui.root)
     log_window.title("Training Log")
-    log_window.geometry("1000x900")
+    log_window.geometry("1050x1200")
 
     main_vframe = ttk.Frame(log_window)
     main_vframe.pack(fill=tk.BOTH, expand=True)
@@ -103,7 +117,11 @@ def run_all(ui):
     progress_frame = ttk.Frame(main_vframe)
     progress_frame.pack(fill=tk.X, padx=10, pady=5)
 
-    initial_max_steps = args.max_train_steps if args.max_train_steps and args.max_train_steps > 0 else max(getattr(args, "num_train_epochs", 1) or 1, 1)
+    initial_max_steps = (
+        args.max_train_steps
+        if args.max_train_steps and args.max_train_steps > 0
+        else max(getattr(args, "num_train_epochs", 1) or 1, 1)
+    )
 
     progress_label = ttk.Label(progress_frame, text=f"Progress: Step 0/{initial_max_steps}")
     progress_label.pack(side=tk.LEFT)
@@ -113,30 +131,31 @@ def run_all(ui):
         progress_frame,
         variable=progress_var,
         maximum=initial_max_steps,
-        length=400
+        length=400,
     )
     progress_bar.pack(side=tk.LEFT, padx=10, fill=tk.X, expand=True)
 
-    graph_frame = ttk.LabelFrame(main_vframe, text="Real-Time Loss", padding=5)
+    graph_frame = ttk.LabelFrame(main_vframe, text="Real-Time Smoothed Loss", padding=5)
     graph_frame.pack(fill=tk.BOTH, expand=False, padx=10, pady=5)
 
     fig = Figure(figsize=(8, 3), dpi=100)
     ax = fig.add_subplot(111)
-    ax.set_title("Training Loss")
+    ax.set_title("Training Loss (EMA Smoothed)")
     ax.set_xlabel("Step")
     ax.set_ylabel("Loss")
     ax.grid(True, alpha=0.3)
 
     loss_steps = []
     loss_values = []
-    (loss_line,) = ax.plot([], [], color="blue", linewidth=1.5)
+    (loss_line,) = ax.plot([], [], color="blue", linewidth=1.5, label="EMA Loss")
+    ax.legend(loc="upper right")
 
     canvas = FigureCanvasTkAgg(fig, master=graph_frame)
     canvas_widget = canvas.get_tk_widget()
     canvas_widget.pack(fill=tk.BOTH, expand=True)
     canvas.draw()
 
-    log_text = ScrolledText(main_vframe, width=100, height=20, font=("Consolas", 10))
+    log_text = ScrolledText(main_vframe, width=100, height=18, font=("Consolas", 10))
     log_text.pack(fill=tk.BOTH, expand=True, padx=5, pady=5)
     log_text.tag_config("info", foreground="blue")
     log_text.tag_config("warning", foreground="orange")
@@ -161,6 +180,10 @@ def run_all(ui):
         if log_window.winfo_exists():
             log_window.after(0, lambda: fn(*a, **kw))
 
+    def reset_runner_state():
+        ui.start_button.config(state=tk.NORMAL)
+        ui._current_runner = None
+
     def on_status(msg):
         safe_after(status_var.set, msg)
 
@@ -170,6 +193,7 @@ def run_all(ui):
             progress_label.config(text=f"Progress: Step {step}/{max_steps} ({percent:.1f}%)")
             progress_bar.configure(maximum=max_steps)
             progress_var.set(step)
+
         safe_after(update)
 
     def on_log(msg, level):
@@ -177,6 +201,7 @@ def run_all(ui):
             tag = level if level in ("info", "warning", "error") else None
             log_text.insert(tk.END, msg + "\n", tag)
             log_text.see(tk.END)
+
         safe_after(write)
 
     def on_loss(step, loss):
@@ -187,7 +212,12 @@ def run_all(ui):
             ax.relim()
             ax.autoscale_view()
             canvas.draw_idle()
+
         safe_after(update)
+
+    def on_raw_loss(step, loss):
+        # Optional callback; currently not plotted to avoid noisy graph
+        pass
 
     def on_image(image, step):
         from PIL import ImageTk
@@ -196,13 +226,14 @@ def run_all(ui):
             img_tk = ImageTk.PhotoImage(image)
             preview_img_label.img_tk = img_tk
             preview_img_label.config(image=img_tk)
+
         safe_after(update)
 
     def on_complete():
         def update():
             status_var.set("Training Complete.")
-            ui.start_button.config(state=tk.NORMAL)
-            ui._current_runner = None
+            reset_runner_state()
+
         safe_after(update)
 
     def on_error(trace):
@@ -210,8 +241,8 @@ def run_all(ui):
             log_text.insert(tk.END, f"\nError during training:\n{trace}\n", "error")
             log_text.see(tk.END)
             status_var.set("Error")
-            ui.start_button.config(state=tk.NORMAL)
-            ui._current_runner = None
+            reset_runner_state()
+
         safe_after(update)
 
     callbacks = {
@@ -219,6 +250,7 @@ def run_all(ui):
         "on_progress": on_progress,
         "on_log": on_log,
         "on_loss": on_loss,
+        "on_raw_loss": on_raw_loss,
         "on_image": on_image,
         "on_complete": on_complete,
         "on_error": on_error,

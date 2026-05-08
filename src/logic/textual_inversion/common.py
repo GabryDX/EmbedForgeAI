@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+from collections import deque
 from contextlib import nullcontext
 from datetime import datetime
 
@@ -58,6 +59,7 @@ class BaseTextualInversionTrainer:
         self.freeze_base_models()
         self.setup_embeddings()
 
+        self.trainable_params = list(self.get_trainable_embedding_params())
         self.scaler = torch.amp.GradScaler("cuda", enabled=self.use_grad_scaler)
 
         self.base_dataset = self.build_base_dataset()
@@ -114,7 +116,7 @@ class BaseTextualInversionTrainer:
         )
 
         self.optimizer = torch.optim.AdamW(
-            self.get_trainable_embedding_params(),
+            self.trainable_params,
             lr=args.learning_rate,
             betas=(args.adam_beta1, args.adam_beta2),
             weight_decay=args.weight_decay,
@@ -132,6 +134,10 @@ class BaseTextualInversionTrainer:
             polynomial_power=args.lr_polynomial_power,
         )
         self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(self.optimizer, lr_lambda)
+
+        self.loss_ema = None
+        self.loss_window = deque(maxlen=getattr(args, "loss_window_size", 20))
+        self.loss_ema_beta = getattr(args, "loss_ema_beta", 0.95)
 
         self.save_metadata()
 
@@ -158,34 +164,40 @@ class BaseTextualInversionTrainer:
             self.use_amp = False
             self.use_grad_scaler = False
 
+    def _try_enable(self, enabled, fn, success_msg, failure_msg):
+        if not enabled:
+            return
+        try:
+            fn()
+            logging.info(success_msg)
+        except Exception as e:
+            logging.warning(f"{failure_msg}: {e}")
+
     def _enable_memory_optimizations(self):
-        if self.args.enable_attention_slicing:
-            try:
-                self.pipe.enable_attention_slicing()
-                logging.info("Enabled attention slicing")
-            except Exception as e:
-                logging.warning(f"Could not enable attention slicing: {e}")
-
-        if self.args.enable_vae_slicing:
-            try:
-                self.pipe.vae.enable_slicing()
-                logging.info("Enabled VAE slicing")
-            except Exception as e:
-                logging.warning(f"Could not enable VAE slicing: {e}")
-
-        if self.args.enable_vae_tiling:
-            try:
-                self.pipe.vae.enable_tiling()
-                logging.info("Enabled VAE tiling")
-            except Exception as e:
-                logging.warning(f"Could not enable VAE tiling: {e}")
-
-        if self.args.enable_xformers:
-            try:
-                self.pipe.enable_xformers_memory_efficient_attention()
-                logging.info("Enabled xformers memory efficient attention")
-            except Exception as e:
-                logging.warning(f"Could not enable xformers: {e}")
+        self._try_enable(
+            self.args.enable_attention_slicing,
+            self.pipe.enable_attention_slicing,
+            "Enabled attention slicing",
+            "Could not enable attention slicing",
+        )
+        self._try_enable(
+            self.args.enable_vae_slicing,
+            self.pipe.vae.enable_slicing,
+            "Enabled VAE slicing",
+            "Could not enable VAE slicing",
+        )
+        self._try_enable(
+            self.args.enable_vae_tiling,
+            self.pipe.vae.enable_tiling,
+            "Enabled VAE tiling",
+            "Could not enable VAE tiling",
+        )
+        self._try_enable(
+            self.args.enable_xformers,
+            self.pipe.enable_xformers_memory_efficient_attention,
+            "Enabled xformers memory efficient attention",
+            "Could not enable xformers",
+        )
 
     def _safe_token_name(self):
         token = self.args.placeholder_token or "token"
@@ -197,6 +209,35 @@ class BaseTextualInversionTrainer:
         if self.use_amp:
             return torch.autocast(device_type=self.device.type, dtype=self.amp_dtype)
         return nullcontext()
+
+    def _emit_log(self, callbacks, call_cb, msg, level="info"):
+        call_cb("on_log", msg, level)
+        if "on_log" not in callbacks:
+            log_fn = getattr(logging, level, logging.info)
+            log_fn(msg)
+
+    def _optimizer_step(self):
+        if self.use_grad_scaler:
+            self.scaler.unscale_(self.optimizer)
+            if self.args.max_grad_norm > 0:
+                torch.nn.utils.clip_grad_norm_(self.trainable_params, self.args.max_grad_norm)
+            self.scaler.step(self.optimizer)
+            self.scaler.update()
+        else:
+            if self.args.max_grad_norm > 0:
+                torch.nn.utils.clip_grad_norm_(self.trainable_params, self.args.max_grad_norm)
+            self.optimizer.step()
+
+    def _update_smoothed_loss(self, raw_loss):
+        self.loss_window.append(raw_loss)
+
+        if self.loss_ema is None:
+            self.loss_ema = raw_loss
+        else:
+            self.loss_ema = self.loss_ema_beta * self.loss_ema + (1.0 - self.loss_ema_beta) * raw_loss
+
+        window_avg = sum(self.loss_window) / len(self.loss_window)
+        return self.loss_ema, window_avg
 
     def _save_preview(self, global_step, call_cb):
         try:
@@ -230,10 +271,12 @@ class BaseTextualInversionTrainer:
             "repeats": self.args.repeats,
             "num_update_steps_per_epoch": self.num_update_steps_per_epoch,
             "num_trainable_parameters": int(
-                sum(p.numel() for p in self.get_trainable_embedding_params() if p.requires_grad)
+                sum(p.numel() for p in self.trainable_params if p.requires_grad)
             ),
             "model_name_or_path": self.args.pretrained_model_name_or_path,
             "resolved_learning_rate": getattr(self, "lr_config", None),
+            "loss_ema_beta": self.loss_ema_beta,
+            "loss_window_size": self.loss_window.maxlen,
             "timestamp": datetime.utcnow().isoformat() + "Z",
         }
         metadata.update(self.get_metadata_extra())
@@ -265,11 +308,10 @@ class BaseTextualInversionTrainer:
             mse_loss = torch.nn.MSELoss()
             global_step = 0
             accum_step = 0
-            self.optimizer.zero_grad(set_to_none=True)
-
-            best_loss = float("inf")
+            best_smoothed_loss = float("inf")
             early_stop_counter = 0
 
+            self.optimizer.zero_grad(set_to_none=True)
             progress_bar = tqdm(total=self.args.max_train_steps, desc=f"Training ({self.model_family})")
 
             while global_step < self.args.max_train_steps:
@@ -319,80 +361,82 @@ class BaseTextualInversionTrainer:
                         loss.backward()
 
                     accum_step += 1
+                    if accum_step % self.args.gradient_accumulation_steps != 0:
+                        continue
 
-                    if accum_step % self.args.gradient_accumulation_steps == 0:
-                        if self.use_grad_scaler:
-                            self.scaler.unscale_(self.optimizer)
-                            if self.args.max_grad_norm > 0:
-                                torch.nn.utils.clip_grad_norm_(
-                                    self.get_trainable_embedding_params(),
-                                    self.args.max_grad_norm,
-                                )
-                            self.scaler.step(self.optimizer)
-                            self.scaler.update()
+                    self._optimizer_step()
+                    self.lr_scheduler.step()
+                    self.optimizer.zero_grad(set_to_none=True)
+                    self.restore_non_placeholder_embeddings()
+
+                    global_step += 1
+                    progress_bar.update(1)
+                    call_cb("on_progress", global_step, self.args.max_train_steps)
+
+                    raw_loss = loss.item() * self.args.gradient_accumulation_steps
+                    ema_loss, window_avg_loss = self._update_smoothed_loss(raw_loss)
+                    current_lr = self.lr_scheduler.get_last_lr()[0]
+
+                    call_cb("on_loss", global_step, ema_loss)
+                    call_cb("on_raw_loss", global_step, raw_loss)
+
+                    if self.args.early_stopping_patience > 0:
+                        improved = ema_loss < (best_smoothed_loss - self.args.early_stopping_min_delta)
+                        if improved:
+                            best_smoothed_loss = ema_loss
+                            early_stop_counter = 0
+
+                            if getattr(self.args, "save_best_on_improve", False):
+                                self.save_embedding(global_step="best")
                         else:
-                            if self.args.max_grad_norm > 0:
-                                torch.nn.utils.clip_grad_norm_(
-                                    self.get_trainable_embedding_params(),
-                                    self.args.max_grad_norm,
-                                )
-                            self.optimizer.step()
+                            early_stop_counter += 1
 
-                        self.lr_scheduler.step()
-                        self.optimizer.zero_grad(set_to_none=True)
-                        self.restore_non_placeholder_embeddings()
+                        if early_stop_counter >= self.args.early_stopping_patience:
+                            self._emit_log(
+                                callbacks,
+                                call_cb,
+                                f"Early stopping triggered at step {global_step}. "
+                                f"Best smoothed loss={best_smoothed_loss:.6f}, current smoothed loss={ema_loss:.6f}",
+                                "warning",
+                            )
+                            global_step = self.args.max_train_steps
+                            break
 
-                        global_step += 1
-                        progress_bar.update(1)
-                        call_cb("on_progress", global_step, self.args.max_train_steps)
+                    if global_step % self.args.logging_steps == 0:
+                        self._emit_log(
+                            callbacks,
+                            call_cb,
+                            (
+                                f"Step {global_step}: "
+                                f"raw_loss={raw_loss:.6f}, "
+                                f"ema_loss={ema_loss:.6f}, "
+                                f"window_avg={window_avg_loss:.6f}, "
+                                f"lr={current_lr:.8f}"
+                            ),
+                            "info",
+                        )
 
-                        actual_loss = loss.item() * self.args.gradient_accumulation_steps
-                        current_lr = self.lr_scheduler.get_last_lr()[0]
-                        call_cb("on_loss", global_step, actual_loss)
+                    if self.args.save_steps > 0 and global_step % self.args.save_steps == 0:
+                        self.save_embedding(global_step=global_step)
 
-                        if self.args.early_stopping_patience > 0:
-                            if actual_loss < (best_loss - self.args.early_stopping_min_delta):
-                                best_loss = actual_loss
-                                early_stop_counter = 0
-                            else:
-                                early_stop_counter += 1
-
-                            if early_stop_counter >= self.args.early_stopping_patience:
-                                stop_msg = (
-                                    f"Early stopping triggered at step {global_step}. "
-                                    f"Best loss={best_loss:.6f}, current loss={actual_loss:.6f}"
-                                )
-                                call_cb("on_log", stop_msg, "warning")
-                                if "on_log" not in callbacks:
-                                    logging.warning(stop_msg)
-                                global_step = self.args.max_train_steps
-                                break
-
-                        if global_step % self.args.logging_steps == 0:
-                            msg = f"Step {global_step}: loss={actual_loss:.6f}, lr={current_lr:.8f}"
-                            call_cb("on_log", msg, "info")
-                            if "on_log" not in callbacks:
-                                logging.info(msg)
-
-                        if self.args.save_steps > 0 and global_step % self.args.save_steps == 0:
-                            self.save_embedding(global_step=global_step)
-
-                        if self.args.preview_steps > 0 and global_step % self.args.preview_steps == 0:
-                            self._save_preview(global_step, call_cb)
+                    if self.args.preview_steps > 0 and global_step % self.args.preview_steps == 0:
+                        self._save_preview(global_step, call_cb)
 
             progress_bar.close()
 
             call_cb("on_status", "Saving embedding...")
             final_path = self.save_final_artifacts()
 
-            call_cb("on_log", f"Final embedding saved to {final_path}", "info")
-            call_cb("on_log", "Training complete.", "info")
+            self._emit_log(callbacks, call_cb, f"Final embedding saved to {final_path}", "info")
+            self._emit_log(callbacks, call_cb, "Training complete.", "info")
             call_cb("on_status", "Training Complete.")
+            call_cb("on_complete")
 
         except Exception as e:
-            call_cb("on_log", f"Error: {e}", "error")
+            self._emit_log(callbacks, call_cb, f"Error: {e}", "error")
             if "on_log" not in callbacks:
                 logging.exception("Training failed")
+            call_cb("on_error", traceback.format_exc())
             raise
 
     # Abstract-ish methods to implement in subclasses
