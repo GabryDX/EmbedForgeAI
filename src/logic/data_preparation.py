@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Callable
 
 from .image_utils import read_images_from_folder, save_images_to_folder
 
@@ -153,6 +153,8 @@ class DataPreparationPipeline:
         input_path: str,
         output_path: str,
         steps_to_run: Optional[Sequence[int]] = None,
+        callbacks: Optional[dict] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
     ) -> None:
         """
         Run specified steps in order.
@@ -162,7 +164,19 @@ class DataPreparationPipeline:
             output_path: Path to save processed images.
             steps_to_run: List of step numbers to execute (e.g. [1, 2, 4]).
                           If None, runs all steps.
+            callbacks: Dict with optional handlers: 'on_status', 'on_progress', 'on_subprogress', 'on_complete', 'on_error'
+            should_stop: Callable returning True if cancellation was requested.
         """
+        def call_cb(name, *args, **kwargs):
+            if callbacks and name in callbacks:
+                try:
+                    callbacks[name](*args, **kwargs)
+                except Exception as ex:
+                    print(f"Callback {name} error: {ex}")
+
+        def is_cancelled():
+            return should_stop is not None and should_stop()
+
         input_path = Path(input_path)
         output_path = Path(output_path)
         output_path.mkdir(parents=True, exist_ok=True)
@@ -171,42 +185,108 @@ class DataPreparationPipeline:
             raise ValueError(f"Input path is not a valid folder: {input_path}")
 
         steps_to_run = self._normalize_steps_to_run(steps_to_run)
+        total_steps = len(steps_to_run)
+        call_cb("on_status", "Starting data preparation...")
+        call_cb("on_progress", 0, total_steps, "Initializing...")
 
-        # Fast path: only captioning requested, no need to load images into memory.
-        if steps_to_run == [4]:
-            print("Executing step 4: Caption Generation...")
-            self._run_step4_on_folder(input_path=input_path, output_path=output_path)
-            return
+        try:
+            # Fast path: only captioning requested, no need to load images into memory.
+            if steps_to_run == [4]:
+                if is_cancelled():
+                    call_cb("on_status", "Cancelled by user.")
+                    return
+                call_cb("on_status", "Executing Step 4: Caption Generation...")
+                call_cb("on_progress", 0, 1, "Generating captions...")
+                self._run_step4_on_folder(
+                    input_path=input_path,
+                    output_path=output_path,
+                    callbacks=callbacks,
+                    should_stop=should_stop,
+                )
+                if is_cancelled():
+                    call_cb("on_status", "Cancelled by user.")
+                    return
+                call_cb("on_status", "Completed successfully!")
+                call_cb("on_progress", 1, 1, "Completed")
+                call_cb("on_complete")
+                return
 
-        # Load images only if at least one image-processing step is requested.
-        needs_image_pipeline = any(step in {1, 2, 3} for step in steps_to_run)
-        tmp_images = read_images_from_folder(folder=str(input_path)) if needs_image_pipeline else None
+            # Load images only if at least one image-processing step is requested.
+            needs_image_pipeline = any(step in {1, 2, 3} for step in steps_to_run)
+            tmp_images = read_images_from_folder(folder=str(input_path)) if needs_image_pipeline else None
 
-        for step_num, step_name, step_func, step_kwargs in self.steps:
-            if step_num not in steps_to_run:
-                continue
+            current_step_idx = 0
+            for step_num, step_name, step_func, step_kwargs in self.steps:
+                if step_num not in steps_to_run:
+                    continue
 
-            print(f"Executing step {step_num}: {step_name}...")
+                if is_cancelled():
+                    call_cb("on_status", "Cancelled by user.")
+                    return
 
-            if step_num == 4:
-                # Ensure latest processed images are on disk before captioning.
-                if tmp_images is not None:
-                    save_images_to_folder(tmp_images, str(output_path))
-                self._run_step4(step_func=step_func, output_path=output_path, step_kwargs=step_kwargs)
-            else:
-                if tmp_images is None:
-                    raise RuntimeError(f"Step {step_num} requires images loaded in memory.")
+                current_step_idx += 1
+                msg = f"Step {step_num}: {step_name}..."
+                print(f"Executing {msg}")
+                call_cb("on_status", f"Running {msg}")
+                call_cb("on_progress", current_step_idx - 1, total_steps, msg)
 
-                tmp_images = step_func(tmp_images, **step_kwargs) if step_kwargs else step_func(tmp_images)
+                if step_num == 4:
+                    # Ensure latest processed images are on disk before captioning.
+                    if tmp_images is not None:
+                        save_images_to_folder(tmp_images, str(output_path))
+                    self._run_step4(
+                        step_func=step_func,
+                        output_path=output_path,
+                        step_kwargs=step_kwargs,
+                        callbacks=callbacks,
+                        should_stop=should_stop,
+                    )
+                else:
+                    if tmp_images is None:
+                        raise RuntimeError(f"Step {step_num} requires images loaded in memory.")
 
-        # Save final images if captioning was not run.
-        if 4 not in steps_to_run and tmp_images is not None:
-            save_images_to_folder(tmp_images, str(output_path))
+                    tmp_images = step_func(tmp_images, **step_kwargs) if step_kwargs else step_func(tmp_images)
 
-    def _run_step4(self, step_func, output_path: Path, step_kwargs: dict) -> None:
-        step_func(str(output_path), **step_kwargs)
+                if is_cancelled():
+                    call_cb("on_status", "Cancelled by user.")
+                    return
 
-    def _run_step4_on_folder(self, input_path: Path, output_path: Path) -> None:
+                call_cb("on_progress", current_step_idx, total_steps, f"Finished {step_name}")
+
+            # Save final images if captioning was not run.
+            if 4 not in steps_to_run and tmp_images is not None:
+                save_images_to_folder(tmp_images, str(output_path))
+
+            call_cb("on_status", "Data preparation completed successfully!")
+            call_cb("on_progress", total_steps, total_steps, "All steps completed.")
+            call_cb("on_complete")
+
+        except Exception as e:
+            call_cb("on_error", str(e))
+            raise
+
+    def _run_step4(
+        self,
+        step_func,
+        output_path: Path,
+        step_kwargs: dict,
+        callbacks: Optional[dict] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
+    ) -> None:
+        kwargs = dict(step_kwargs)
+        if callbacks and "on_subprogress" in callbacks:
+            kwargs["on_progress"] = callbacks["on_subprogress"]
+        if should_stop:
+            kwargs["should_stop"] = should_stop
+        step_func(str(output_path), **kwargs)
+
+    def _run_step4_on_folder(
+        self,
+        input_path: Path,
+        output_path: Path,
+        callbacks: Optional[dict] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
+    ) -> None:
         """
         Caption directly from a folder.
 
@@ -219,7 +299,14 @@ class DataPreparationPipeline:
 
         step4_entry = next(step for step in self.steps if step[0] == 4)
         _, _, step_func, step_kwargs = step4_entry
-        self._run_step4(step_func=step_func, output_path=output_path, step_kwargs=step_kwargs)
+        self._run_step4(
+            step_func=step_func,
+            output_path=output_path,
+            step_kwargs=step_kwargs,
+            callbacks=callbacks,
+            should_stop=should_stop,
+        )
+
 
     def run_range(self, input_path: str, output_path: str, start: int, end: int) -> None:
         """

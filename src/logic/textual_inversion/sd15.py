@@ -24,27 +24,34 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
             "step5",
         )
         os.makedirs(model_dir, exist_ok=True)
-        model_path = model_dir
         pretrained = self.args.pretrained_model_name_or_path
 
         if os.path.isdir(pretrained):
-            model_path = pretrained
-        else:
-            if not os.path.exists(os.path.join(model_path, "model_index.json")):
-                candidates = glob(os.path.join(model_path, "**", "model_index.json"), recursive=True)
-                if not candidates:
-                    logging.info(f"Downloading model {pretrained} to {model_path}...")
-                    _ = StableDiffusionPipeline.from_pretrained(
-                        pretrained,
-                        torch_dtype=self.weight_dtype,
-                        cache_dir=model_path,
-                    )
-            candidates = glob(os.path.join(model_path, "**", "model_index.json"), recursive=True)
-            if not candidates:
-                raise FileNotFoundError(f"Could not find model_index.json under {model_path}")
-            model_path = os.path.dirname(candidates[0])
+            return pretrained
 
-        return model_path
+        # HuggingFace cache directory for this specific model repository
+        repo_slug = "models--" + pretrained.replace("/", "--")
+        repo_cache_dir = os.path.join(model_dir, repo_slug)
+
+        candidates = glob(os.path.join(repo_cache_dir, "**", "model_index.json"), recursive=True)
+        if not candidates:
+            logging.info(f"Downloading model {pretrained} to {model_dir}...")
+            _ = StableDiffusionPipeline.from_pretrained(
+                pretrained,
+                torch_dtype=self.weight_dtype,
+                cache_dir=model_dir,
+            )
+            candidates = glob(os.path.join(repo_cache_dir, "**", "model_index.json"), recursive=True)
+
+        if not candidates:
+            # Fallback: check direct model_dir in case it was unpacked directly
+            candidates = glob(os.path.join(model_dir, "**", "model_index.json"), recursive=True)
+
+        if not candidates:
+            raise FileNotFoundError(f"Could not find model_index.json for {pretrained} under {model_dir}")
+
+        return os.path.dirname(candidates[0])
+
 
     def load_pipeline(self):
         model_path = self._load_pretrained_model()

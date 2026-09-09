@@ -177,8 +177,19 @@ def run_all(ui):
     ui.start_button.config(state=tk.DISABLED)
 
     def safe_after(fn, *a, **kw):
-        if log_window.winfo_exists():
-            log_window.after(0, lambda: fn(*a, **kw))
+        def execute():
+            try:
+                if log_window.winfo_exists():
+                    fn(*a, **kw)
+            except (tk.TclError, RuntimeError):
+                pass
+
+        try:
+            if ui.root.winfo_exists():
+                ui.root.after(0, execute)
+        except (tk.TclError, RuntimeError):
+            pass
+
 
     def reset_runner_state():
         ui.start_button.config(state=tk.NORMAL)

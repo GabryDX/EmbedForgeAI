@@ -17,7 +17,7 @@ import argparse
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Callable
 
 from PIL import Image, UnidentifiedImageError
 import torch
@@ -276,6 +276,8 @@ def generate_captions(
     replace_word: Optional[str] = None,
     replace_token: Optional[str] = None,
     replace_word_case_sensitive: bool = False,
+    on_progress: Optional[Callable[[int, int, str], None]] = None,
+    should_stop: Optional[Callable[[], bool]] = None,
 ) -> None:
     """
     Main function to generate captions for all images in a folder using selected model and options.
@@ -287,21 +289,40 @@ def generate_captions(
         model_name (str): Key for model registry (see MODEL_REGISTRY).
         max_image_size (int): Largest dimension for each image.
         skip_existing (bool): If True, skip images with existing .txt files.
+        replace_word (Optional[str]): Word to replace in caption.
+        replace_token (Optional[str]): Token to insert.
+        replace_word_case_sensitive (bool): Case sensitive replacement.
+        on_progress (Optional[Callable]): Callback receiving (current_idx, total_count, message).
+        should_stop (Optional[Callable]): Callback returning True if cancellation requested.
     """
     folder = Path(image_folder)
     if not folder.is_dir():
         raise ValueError(f"Not a valid folder: {folder}")
 
+    image_files = list(iter_image_files(folder))
+    total_images = len(image_files)
+
+    if total_images == 0:
+        print(f"No images found in {folder}")
+        return
+
     model_dir = get_model_dir()
     processor, model, is_blip2 = load_model_and_processor(model_name, model_dir)
     prompt, gen_kwargs = get_generation_config(mode, is_blip2)
 
-    for image_path in iter_image_files(folder):
+    for idx, image_path in enumerate(image_files, start=1):
+        if should_stop and should_stop():
+            print("Caption generation stopped by user.")
+            break
+
         txt_path = image_path.with_suffix(".txt")
 
         if skip_existing and txt_path.exists():
             print(f"Skipping {image_path.name}: caption already exists")
+            if on_progress:
+                on_progress(idx, total_images, f"Skipped (exists): {image_path.name}")
             continue
+
 
         try:
             # Load and preprocess image
@@ -333,6 +354,9 @@ def generate_captions(
             # Write caption
             txt_path.write_text(caption, encoding="utf-8")
             print(f"Captioned {image_path.name}: {caption}")
+            if on_progress:
+                on_progress(idx, total_images, f"Captioned {image_path.name}")
+
 
         except RuntimeError as e:
             if "out of memory" in str(e).lower():

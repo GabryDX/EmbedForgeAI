@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -16,7 +17,12 @@ class TextualInversionDataPreparationUI:
         self.dataset_folder: str | None = None
         self.output_folder: str | None = None
 
+        self.is_running = False
+        self._should_stop = False
+        self._worker_thread: threading.Thread | None = None
+
         self.setup_ui()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
 
     def setup_ui(self):
         self.main_frame = ttk.Frame(self.root, padding="10")
@@ -433,13 +439,35 @@ class TextualInversionDataPreparationUI:
         update_status_5()
 
     def _setup_bottom_controls(self):
-        button_frame = ttk.Frame(self.main_frame)
-        button_frame.grid(row=6, column=0, columnspan=2, pady=20)
+        # Progress area
+        progress_frame = ttk.Frame(self.main_frame, padding="5")
+        progress_frame.grid(row=6, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=(10, 5))
+        progress_frame.columnconfigure(0, weight=1)
 
-        ttk.Button(button_frame, text="Generate Training Set", command=self.run_all).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="Reset", command=self.reset_all).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window).pack(side=tk.LEFT, padx=5)
-        ttk.Button(button_frame, text="Exit", command=self.root.quit).pack(side=tk.LEFT, padx=5)
+        self.progress_bar = ttk.Progressbar(progress_frame, orient=tk.HORIZONTAL, mode="determinate")
+        self.progress_bar.grid(row=0, column=0, sticky=(tk.W, tk.E), padx=5, pady=2)
+
+        self.status_label = ttk.Label(progress_frame, text="Ready", font=("Arial", 9), foreground="gray")
+        self.status_label.grid(row=1, column=0, sticky=tk.W, padx=5, pady=2)
+
+        # Buttons area
+        button_frame = ttk.Frame(self.main_frame)
+        button_frame.grid(row=7, column=0, columnspan=2, pady=(10, 15))
+
+        self.run_button = ttk.Button(button_frame, text="Generate Training Set", command=self.run_all)
+        self.run_button.pack(side=tk.LEFT, padx=5)
+
+        self.stop_button = ttk.Button(button_frame, text="Stop", command=self.stop_processing, state="disabled")
+        self.stop_button.pack(side=tk.LEFT, padx=5)
+
+        self.reset_button = ttk.Button(button_frame, text="Reset", command=self.reset_all)
+        self.reset_button.pack(side=tk.LEFT, padx=5)
+
+        self.help_button = ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window)
+        self.help_button.pack(side=tk.LEFT, padx=5)
+
+        self.exit_button = ttk.Button(button_frame, text="Exit", command=self._on_closing)
+        self.exit_button.pack(side=tk.LEFT, padx=5)
 
     def show_help_window(self):
         import os
@@ -529,6 +557,9 @@ class TextualInversionDataPreparationUI:
         }
 
     def run_all(self):
+        if self.is_running:
+            return
+
         dataset_folder = self.dataset_folder_var.get().strip()
         output_folder = self.output_folder_var.get().strip()
 
@@ -562,26 +593,137 @@ class TextualInversionDataPreparationUI:
                 messagebox.showwarning("Warning", "Please enter the custom token to use in captions.")
                 return
 
+        config = self._get_pipeline_config()
+
+        self.is_running = True
+        self._should_stop = False
+        self.run_button.config(state="disabled")
+        self.reset_button.config(state="disabled")
+        self.stop_button.config(state="normal")
+        self.progress_bar["value"] = 0
+        self.status_label.config(text=f"Starting data preparation (steps: {steps_to_run})...", foreground="black")
+
+        for s in steps_to_run:
+            self._set_step_status(s + 1, "⏸ Queued", "gray")
+
+        self._worker_thread = threading.Thread(
+            target=self._run_pipeline_worker,
+            args=(dataset_path, output_folder, steps_to_run, config),
+            daemon=True,
+        )
+        self._worker_thread.start()
+
+    def stop_processing(self):
+        if self.is_running:
+            self._should_stop = True
+            self.status_label.config(text="Stopping after current item...", foreground="orange")
+            self.stop_button.config(state="disabled")
+
+    def _safe_ui(self, fn, *args):
         try:
-            config = self._get_pipeline_config()
+            if self.root.winfo_exists():
+                self.root.after(0, fn, *args)
+        except Exception:
+            pass
+
+    def _set_step_status(self, ui_step_num: int, text: str, color: str):
+        label = getattr(self, f"status_step_{ui_step_num}", None)
+        if label:
+            label.config(text=text, foreground=color)
+
+    def _update_progress(self, value: int, text: str):
+        self.progress_bar["value"] = value
+        self.status_label.config(text=text, foreground="black")
+
+    def _update_status(self, text: str):
+        self.status_label.config(text=text, foreground="black")
+
+    def _on_pipeline_complete(self, steps_to_run: list[int]):
+        self.progress_bar["value"] = 100
+        for s in steps_to_run:
+            self._set_step_status(s + 1, "✓ Completed", "green")
+        self.status_label.config(text="Data preparation completed successfully!", foreground="green")
+        messagebox.showinfo("Success", "Processing completed successfully!")
+
+    def _on_pipeline_error(self, err: str):
+        self.status_label.config(text=f"Error: {err}", foreground="red")
+        messagebox.showerror("Error", f"An error occurred:\n{err}")
+
+    def _on_pipeline_finished(self):
+        self.is_running = False
+        self.run_button.config(state="normal")
+        self.reset_button.config(state="normal")
+        self.stop_button.config(state="disabled")
+        if self._should_stop:
+            self.status_label.config(text="Processing stopped by user.", foreground="orange")
+            messagebox.showinfo("Stopped", "Processing was stopped by user.")
+
+    def _run_pipeline_worker(self, dataset_path: Path, output_folder: str, steps_to_run: list[int], config: dict):
+        total_steps = len(steps_to_run)
+        step_active_idx = [0]
+        error_reported = False
+
+        def on_status(msg: str):
+            self._safe_ui(self._update_status, msg)
+
+        def on_progress(current: int, total: int, msg: str):
+            step_active_idx[0] = current
+            pct = int((current / total) * 100) if total > 0 else 0
+            self._safe_ui(self._update_progress, pct, msg)
+            if current < len(steps_to_run):
+                running_step = steps_to_run[current]
+                self._safe_ui(self._set_step_status, running_step + 1, "⚙ Running...", "#0066cc")
+            if current > 0:
+                finished_step = steps_to_run[current - 1]
+                self._safe_ui(self._set_step_status, finished_step + 1, "✓ Completed", "green")
+
+        def on_subprogress(curr: int, total: int, filename: str):
+            step_idx = step_active_idx[0]
+            if total > 0:
+                sub_pct = curr / total
+                overall_pct = int(((max(0, step_idx) + sub_pct) / total_steps) * 100)
+            else:
+                overall_pct = int((step_idx / total_steps) * 100)
+            name = Path(filename).name if filename else ""
+            msg = f"Captioning [{curr}/{total}]: {name}"
+            self._safe_ui(self._update_progress, overall_pct, msg)
+
+        def on_complete():
+            self._safe_ui(self._on_pipeline_complete, steps_to_run)
+
+        def on_error(err: str):
+            nonlocal error_reported
+            error_reported = True
+            self._safe_ui(self._on_pipeline_error, err)
+
+        callbacks = {
+            "on_status": on_status,
+            "on_progress": on_progress,
+            "on_subprogress": on_subprogress,
+            "on_complete": on_complete,
+            "on_error": on_error,
+        }
+
+        try:
             processor = DataPreparationPipeline(**config)
-
-            messagebox.showinfo(
-                "Processing",
-                f"Running steps {steps_to_run}\n\nInput:\n{dataset_folder}\n\nOutput:\n{output_folder}"
-            )
-
             processor.run(
                 input_path=str(dataset_path),
                 output_path=str(Path(output_folder)),
                 steps_to_run=steps_to_run,
+                callbacks=callbacks,
+                should_stop=lambda: self._should_stop,
             )
-
-            messagebox.showinfo("Success", "Processing completed successfully!")
         except Exception as e:
-            messagebox.showerror("Error", f"An error occurred:\n{e}")
+            if not error_reported and not self._should_stop:
+                self._safe_ui(self._on_pipeline_error, str(e))
+        finally:
+            self._safe_ui(self._on_pipeline_finished)
 
     def reset_all(self):
+        if self.is_running:
+            messagebox.showwarning("Warning", "Cannot reset while processing is running.")
+            return
+
         for i in range(2, 6):
             status_label = getattr(self, f"status_step_{i}", None)
             if status_label:
@@ -612,6 +754,17 @@ class TextualInversionDataPreparationUI:
         self.output_folder = None
         self.dataset_folder_var.set("")
         self.output_folder_var.set("")
+
+        self.progress_bar["value"] = 0
+        self.status_label.config(text="Ready", foreground="gray")
+
+    def _on_closing(self):
+        if self.is_running:
+            if messagebox.askyesno("Exit", "Data preparation is currently running. Do you want to cancel and exit?"):
+                self._should_stop = True
+                self.root.destroy()
+        else:
+            self.root.destroy()
 
 
 if __name__ == "__main__":
