@@ -4,7 +4,11 @@ import sys
 from PIL import Image
 
 from typing import List, Tuple
-from .image_utils import read_images_from_folder, save_images_to_folder
+try:
+    from .image_utils import read_images_from_folder, save_images_to_folder
+except (ImportError, ValueError):
+    from src.logic.image_utils import read_images_from_folder, save_images_to_folder
+
 
 
 class ImagePadder:
