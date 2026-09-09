@@ -1,0 +1,14 @@
+torch
+torchvision
+opencv-python
+numpy
+ultralytics
+dlib
+transformers
+pillow
+diffusers
+accelerate
+tqdm
+safetensors
+matplotlib
+bitsandbytes
