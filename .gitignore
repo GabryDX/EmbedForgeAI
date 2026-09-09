@@ -218,8 +218,14 @@ __marimo__/
 .streamlit/secrets.toml
 
 # Custom
-models
+models/
 output*
-test
-delete
-.continue
+delete/
+test/
+.continue/
+training_metadata*.json
+*.pt
+*.safetensors
+*.bin
+*.onnx
+.env
