@@ -313,11 +313,11 @@ class BaseTextualInversionTrainer:
 
             self.optimizer.zero_grad(set_to_none=True)
             progress_bar = tqdm(total=self.args.max_train_steps, desc=f"Training ({self.model_family})")
-
-            while global_step < self.args.max_train_steps:
+            while global_step < self.args.max_train_steps and not should_stop():
                 for batch in self.dataloader:
                     if should_stop() or global_step >= self.args.max_train_steps:
                         break
+
 
                     pixel_values = batch["pixel_values"].to(
                         self.device,
@@ -424,6 +424,11 @@ class BaseTextualInversionTrainer:
 
             progress_bar.close()
 
+            if should_stop():
+                self._emit_log(callbacks, call_cb, "Training stopped by user.", "warning")
+                call_cb("on_status", "Training Stopped.")
+                return
+
             call_cb("on_status", "Saving embedding...")
             final_path = self.save_final_artifacts()
 
@@ -431,6 +436,7 @@ class BaseTextualInversionTrainer:
             self._emit_log(callbacks, call_cb, "Training complete.", "info")
             call_cb("on_status", "Training Complete.")
             call_cb("on_complete")
+
 
         except Exception as e:
             self._emit_log(callbacks, call_cb, f"Error: {e}", "error")

@@ -35,18 +35,22 @@ class TrainingRunner:
         return self._thread is not None and self._thread.is_alive()
 
     def _train_thread(self):
+        trainer_initialized = False
         try:
             trainer = self.trainer_cls(self.args)
+            trainer_initialized = True
             # Call the trainer's train method with callbacks and stop flag
             trainer.train(
                 callbacks=self.callbacks,
                 should_stop=lambda: self._should_stop,
             )
-            if self.callbacks.get("on_complete") and not self._should_stop:
-                self.callbacks["on_complete"]()
-        except Exception as e:
-            err = traceback.format_exc()
-            if self.callbacks.get("on_error"):
-                self.callbacks["on_error"](err)
-            else:
-                logging.exception("Training thread failed")
+        except Exception:
+            # trainer.train already emitted on_error if training had started.
+            # Only emit on_error here if initialization failed before train() was reached.
+            if not trainer_initialized:
+                err = traceback.format_exc()
+                if self.callbacks.get("on_error"):
+                    self.callbacks["on_error"](err)
+                else:
+                    logging.exception("Trainer initialization failed")
+
