@@ -22,6 +22,20 @@ This section explains every field and button in the training setup panel in deta
 
 ---
 
+### Model Family
+**What it is:**
+Selects the base architecture and training pipeline:
+- **`sd15`**: Stable Diffusion 1.5. Uses a single CLIP-ViT-L/14 text encoder (768-dimensional token embeddings). Standard resolution is `512`.
+- **`sdxl`**: Stable Diffusion XL 1.0. Uses dual text encoders simultaneously:
+  - Text Encoder 1: CLIP-ViT-L/14 (768 dimensions)
+  - Text Encoder 2: OpenCLIP-ViT-bigG/14 (1280 dimensions)
+  Trains both text representations and pooled prompt conditioning. Standard resolution is `1024`.
+
+**UI behavior:**
+Selecting `sd15` or `sdxl` automatically sets the default **Pretrained Model** and default **Resolution** to match the selected architecture.
+
+---
+
 ### Dataset Folder
 **What it is:**
 Path to the folder containing your training images and, optionally, matching `.txt` caption files.
@@ -69,22 +83,21 @@ The projected LR preview can estimate total training steps from dataset size whe
 The folder where training outputs will be saved.
 
 **What gets saved there:**
-Depending on the training script, this may include:
-- learned embedding files
-- checkpoints
-- preview/sample images
-- logs
-- intermediate saves
+- **Learned embedding files**: EmbedForgeAI exports both standard formats simultaneously:
+  - `learned_embeds_<token>.safetensors`: Fast, safe, zero-copy format with standardized metadata (`format`, `sd_model`, `name`, `placeholder_token`). Compatible directly with ComfyUI, Automatic1111/Forge, and InvokeAI.
+  - `learned_embeds_<token>.pt`: Serialized PyTorch dictionary containing `{<placeholder_token>: tensor}` for backward compatibility with older Diffusers and custom inference scripts.
+- **Intermediate step checkpoints**: At every **Save Steps** interval (e.g., `learned_embeds_<token>_step_200.safetensors` and `.pt`).
+- **Preview sample images**: Stored in a `samples/` subfolder at every **Preview Steps** interval to allow visual tracking of convergence.
+- **Log files**: Detailed console and training logs.
+
+**Where to use the saved embeddings:**
+- **ComfyUI**: Copy the `.safetensors` file into `ComfyUI/models/embeddings/`. In prompts, invoke it with `embedding:<filename>` or `<token>`.
+- **Automatic1111 / SD.Next / Forge**: Copy the `.safetensors` or `.pt` file into `stable-diffusion-webui/embeddings/`. In prompts, type the filename without extension (e.g., `learned_embeds_my_token`).
+- **Diffusers Python pipelines**: Call `pipeline.load_textual_inversion(output_dir, weight_name="learned_embeds_my_token.safetensors")`.
 
 **Best practices:**
-- Choose a writable location
-- Make sure there is enough free disk space
-- Use a separate folder for each training run if you want to keep experiments organized
-
-**Recommendations:**
-A dated or named run folder is helpful, for example:
-- `outputs/my_token_run_01`
-- `outputs/dog_style_test`
+- Choose a writable location with sufficient free disk space
+- Use a dedicated folder for each experiment (e.g., `outputs/my_token_sd15_run01` or `outputs/my_token_sdxl_run01`)
 
 **Button:**
 **Browse** opens a folder picker for the output directory.
@@ -96,23 +109,27 @@ A dated or named run folder is helpful, for example:
 The base Stable Diffusion model used as the starting point for textual inversion training.
 
 **Accepted values:**
-- A Hugging Face model ID, such as:
-  - `runwayml/stable-diffusion-v1-5`
-- A local model folder path
+- A Hugging Face model repository ID, such as:
+  - `runwayml/stable-diffusion-v1-5` (for SD 1.5)
+  - `stabilityai/stable-diffusion-xl-base-1.0` (for SDXL)
+- A local Diffusers model folder path (containing `model_index.json`, `tokenizer/`, `text_encoder/`, `unet/`, `vae/`).
 
 **How it affects training:**
-The learned embedding is tied to the tokenizer/text encoder setup of the base model. In practice, embeddings usually work best with the same or a closely related model family they were trained on.
+The learned embedding is tied to the tokenizer vocabulary and text encoder projection dimension of the base model:
+- **SD 1.5**: 768 dimensions (CLIP ViT-L/14).
+- **SDXL 1.0**: Dual encoders (768-dim CLIP ViT-L/14 and 1280-dim OpenCLIP ViT-bigG/14).
+Embeddings trained on SD 1.5 cannot be loaded into SDXL models, and vice versa.
+
+**UI behavior:**
+Selecting **Model Family** (`sd15` vs `sdxl`) automatically updates the default pretrained model to the official base model for that family.
 
 **Recommendations:**
-- Use a Stable Diffusion 1.5-compatible model unless you specifically need another one
-- If you plan to use the embedding with SD 1.5 workflows, train on an SD 1.5 model
-- Make sure the local model folder is complete and valid if not using a Hugging Face ID
-
-**Common choice:**
-`runwayml/stable-diffusion-v1-5`
+- If you intend to use the embedding in SD 1.5 web UIs or checkpoints, select `sd15` with `runwayml/stable-diffusion-v1-5`.
+- If you intend to use the embedding in SDXL workflows, select `sdxl` with `stabilityai/stable-diffusion-xl-base-1.0`.
+- Make sure local model folders contain all required diffusers subdirectories if not using a Hugging Face ID.
 
 **Related button:**
-**Select Local Model Folder** lets you choose a local pretrained model directory instead of typing it manually.
+**Select Local Model Folder** opens a folder picker to choose a local pretrained model directory.
 
 ---
 
@@ -549,34 +566,51 @@ Gradient clipping can reduce extreme updates that might otherwise destabilize op
 
 ---
 
+### Gradient Masking & Token Isolation
+**How optimization works in Textual Inversion:**
+During textual inversion, the UNet, VAE, and text encoder transformer layers are completely frozen. The *only* parameters that receive updates are the text encoder's token embedding lookup matrix.
+
+**EmbedForgeAI's gradient masking guarantee (`zero_non_placeholder_grads`):**
+To ensure that standard words and tokenizer tokens in the base model (e.g. "photo", "dog", "woman", punctuation tokens, etc.) are never accidentally perturbed or shifted during backpropagation:
+- At every backward step, EmbedForgeAI creates a boolean mask across the vocabulary matrix.
+- All gradients for indices other than your placeholder token are zeroed out (`grad[mask] = 0.0`) before the optimizer update step is executed.
+- In addition, original non-placeholder embedding values are continually verified and restored to eliminate any floating-point drift or numerical leakage.
+- In SDXL mode, this strict isolation is applied synchronously across both CLIP-ViT-L/14 and OpenCLIP-ViT-bigG/14 embedding matrices.
+
+---
+
 ## Image / Dataset Processing
 
 ### Resolution
 **What it is:**
-The resolution used for training images.
+The square resolution used for training images and model input.
 
 **Available values:**
 `256, 384, 512, 640, 768, 1024`
 
 **Default guidance:**
-`512` is the standard default for many SD 1.5 workflows.
+- **SD 1.5 (`sd15`)**: `512` is the native training and latent resolution for Stable Diffusion 1.5.
+- **SDXL (`sdxl`)**: `1024` is the native training and latent resolution for Stable Diffusion XL.
+
+**UI behavior:**
+Selecting **Model Family** automatically sets this field to `512` for `sd15` or `1024` for `sdxl`.
 
 **How it affects training:**
-- Higher resolution:
-  - more detail potential
-  - more VRAM usage
-  - slower training
-- Lower resolution:
-  - faster and lighter on memory
-  - may lose fine details
+- Higher resolution (`1024`):
+  - Retains fine textures, sharp line work, and small facial features
+  - Requires significantly more VRAM (latent spatial area is 4x that of 512x512)
+  - On GPUs with <= 12GB VRAM, use batch size `1` combined with gradient accumulation (`2` or `4`) and enable memory optimizations (Attention Slicing, VAE Slicing/Tiling, xFormers)
+- Standard resolution (`512`):
+  - Fast, memory-efficient, and native for SD 1.5
+  - Well-suited for 8GB or 12GB VRAM hardware
 
 **Recommendations:**
-- Use `512` unless you have a reason to change it
-- Increase only if your hardware supports it and your concept benefits from more detail
-- Lower it if you are constrained by memory
+- For SD 1.5, stick with `512`.
+- For SDXL, stick with `1024` (or `768` if constrained by VRAM).
+- Pre-process your images using the **Data Preparation** tab to match or slightly exceed the chosen training resolution.
 
 **Important note:**
-Your dataset does not necessarily need to already be at this exact resolution, but training will typically resize or crop images to match.
+Your dataset does not necessarily need to already be at this exact resolution, but training will resize or crop images to match.
 
 ---
 
@@ -1240,44 +1274,53 @@ If training is still running and you try to close the training window, the UI as
 
 ---
 
-## Practical Starting Preset
+## Practical Starting Presets
 
-If you are unsure where to begin, this is a safe baseline:
+If you are unsure where to begin, use these vetted starting points:
 
+### Baseline Preset 1: Stable Diffusion 1.5 (`sd15`)
+Ideal for 8GB–12GB VRAM GPUs:
+- **Model Family:** `sd15`
 - **Pretrained Model:** `runwayml/stable-diffusion-v1-5`
 - **Placeholder Token:** `<my_token>`
-- **Initializer Token:** a relevant word like `dog`, `person`, or `toy`
+- **Initializer Token:** a relevant category word (e.g., `dog`, `woman`, `style`, `toy`)
 - **Learning Rate:** `5e-4`
-- **Train Batch Size:** `4`
-- **Max Train Steps:** `1000`
-- **Num Train Epochs:** `0`
-- **Repeats:** `100`
-- **Early Stop Patience:** `0` unless you want automatic stopping
-- **Early Stop Min Delta:** `0.0`
-- **Seed:** `42`
-- **Num Workers:** start low or use CPU core button
-- **Weight Decay:** `1e-2`
-- **Adam Beta1:** `0.9`
-- **Adam Beta2:** `0.999`
-- **Adam Epsilon:** `1e-8`
+- **Train Batch Size:** `4` (or `2` with `Grad Accumulation: 2` on 8GB VRAM)
 - **Grad Accumulation:** `1`
-- **Max Grad Norm:** `1.0`
+- **Max Train Steps:** `1000` (or `Num Train Epochs: 100` with `Repeats: 1`)
+- **Early Stop Patience:** `0` (or `200` to prevent overfitting)
 - **Resolution:** `512`
-- **Center Crop:** off unless your subject is centered
-- **Caption Prefix:** `a photo of`
-- **Mixed Precision:** `fp16` if supported, otherwise `no`
+- **Mixed Precision:** `fp16`
 - **LR Scheduler:** `constant_with_warmup`
 - **LR Warmup Steps:** `100`
-- **LR Start Factor:** `1.0`
-- **LR End Factor:** `1.0`
-- **LR Warmup Start Factor:** `0.0`
 - **Logging Steps:** `10`
 - **Save Steps:** `200`
 - **Preview Steps:** `100`
 - **Preview Inference Steps:** `20`
 - **Preview Guidance Scale:** `7.5`
-- **Validation Samples:** `32`
-- **Enable Attention Slicing:** on
+- **Enable Attention Slicing:** Checked
+
+### Baseline Preset 2: Stable Diffusion XL (`sdxl`)
+Optimized for 12GB–24GB VRAM GPUs:
+- **Model Family:** `sdxl`
+- **Pretrained Model:** `stabilityai/stable-diffusion-xl-base-1.0`
+- **Placeholder Token:** `<my_token>`
+- **Initializer Token:** a relevant category word (initializes both CLIP and OpenCLIP encoders)
+- **Learning Rate:** `5e-4` (or `2.5e-4` for subtle style training)
+- **Train Batch Size:** `1` (or `2` on 24GB GPUs)
+- **Grad Accumulation:** `4` (simulates effective batch size of 4)
+- **Max Train Steps:** `1500` - `2000`
+- **Early Stop Patience:** `0`
+- **Resolution:** `1024`
+- **Mixed Precision:** `fp16`
+- **LR Scheduler:** `constant_with_warmup`
+- **LR Warmup Steps:** `150`
+- **Logging Steps:** `10`
+- **Save Steps:** `250`
+- **Preview Steps:** `100`
+- **Preview Inference Steps:** `25`
+- **Preview Guidance Scale:** `7.0`
+- **Memory Optimizations:** Enable Attention Slicing, VAE Slicing, VAE Tiling, and xFormers (if available)
 
 ---
 
