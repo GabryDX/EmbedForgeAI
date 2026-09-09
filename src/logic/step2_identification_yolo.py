@@ -5,14 +5,25 @@ import dlib
 import os
 from typing import Optional, Tuple, List
 from ultralytics import YOLO
-from .image_utils import (
-    is_image_file,
-    read_images_from_folder,
-    save_images_to_folder,
-    square_crop,
-    square_crop_expand,
-    square_crop_max_space,
-)
+try:
+    from .image_utils import (
+        is_image_file,
+        read_images_from_folder,
+        save_images_to_folder,
+        square_crop,
+        square_crop_expand,
+        square_crop_max_space,
+    )
+except (ImportError, ValueError):
+    from src.logic.image_utils import (
+        is_image_file,
+        read_images_from_folder,
+        save_images_to_folder,
+        square_crop,
+        square_crop_expand,
+        square_crop_max_space,
+    )
+
 
 
 class YoloFaceBodyCropper:

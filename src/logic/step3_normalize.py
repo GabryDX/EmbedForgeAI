@@ -2,7 +2,11 @@ import os
 import sys
 from typing import List, Tuple
 from PIL import Image
-from src.logic.image_utils import is_image_file, read_images_from_folder, save_images_to_folder
+try:
+    from .image_utils import is_image_file, read_images_from_folder, save_images_to_folder
+except (ImportError, ValueError):
+    from src.logic.image_utils import is_image_file, read_images_from_folder, save_images_to_folder
+
 
 class ImageNormalizer:
     """
