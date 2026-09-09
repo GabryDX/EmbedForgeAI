@@ -12,17 +12,19 @@ class ImageNormalizer:
     """
     A class for normalizing images by resizing and squaring them to a specified size.
     """
-    def __init__(self, size: int) -> None:
+    def __init__(self, size: int, padding_color: tuple = (255, 255, 255)) -> None:
         """
         Initialize the ImageNormalizer with a target size.
         Args:
-            size (int): The target size for the output images (must be 512 or 768).
+            size (int): The target size for the output images (e.g. 512, 768, 1024).
+            padding_color (tuple): Background color used when padding non-square images (default: white).
         Raises:
-            ValueError: If size is not 512 or 768.
+            ValueError: If size is not a positive integer.
         """
-        if size not in [512, 768]:
-            raise ValueError("Size must be 512 or 768")
+        if size <= 0:
+            raise ValueError(f"Size must be a positive integer, got {size}")
         self.size: int = size
+        self.padding_color = padding_color
 
     def resize_and_square_image(self, img: Image.Image) -> Image.Image:
         """
@@ -34,7 +36,15 @@ class ImageNormalizer:
         """
         x, y = img.size
         max_side = max(x, y)
-        new_img = Image.new('RGB', (max_side, max_side), (0, 0, 0))
+        if img.mode in ('RGBA', 'LA'):
+            bg = (0, 0, 0, 0)
+            mode = img.mode
+        else:
+            bg = self.padding_color
+            mode = 'RGB'
+            if img.mode != 'RGB':
+                img = img.convert('RGB')
+        new_img = Image.new(mode, (max_side, max_side), bg)
         new_img.paste(img, ((max_side - x) // 2, (max_side - y) // 2))
         return new_img.resize((self.size, self.size), Image.LANCZOS)
 
@@ -90,7 +100,7 @@ def main() -> None:
     Usage: python script.py <file_or_folder> <size: 512 or 768>
     """
     if len(sys.argv) < 3:
-        print("Usage: python script.py <file_or_folder> <size: 512 or 768>")
+        print("Usage: python script.py <file_or_folder> <size: e.g. 512, 768, 1024>")
         return
     path: str = sys.argv[1]
     size: int = int(sys.argv[2])

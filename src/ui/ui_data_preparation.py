@@ -276,7 +276,7 @@ class TextualInversionDataPreparationUI:
             step4_frame,
             textvariable=self.normalization_size_var,
             state="readonly",
-            values=["512", "768"],
+            values=["512", "768", "1024"],
         )
         self.normalization_size_menu.grid(row=1, column=1, sticky=tk.W, padx=5, pady=2)
 

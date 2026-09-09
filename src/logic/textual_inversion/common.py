@@ -364,6 +364,7 @@ class BaseTextualInversionTrainer:
                     if accum_step % self.args.gradient_accumulation_steps != 0:
                         continue
 
+                    self.zero_non_placeholder_grads()
                     self._optimizer_step()
                     self.lr_scheduler.step()
                     self.optimizer.zero_grad(set_to_none=True)
@@ -463,6 +464,10 @@ class BaseTextualInversionTrainer:
 
     def get_trainable_embedding_params(self):
         raise NotImplementedError
+
+    def zero_non_placeholder_grads(self):
+        """Zero out gradients for all token embeddings except the placeholder token(s)."""
+        pass
 
     def restore_non_placeholder_embeddings(self):
         raise NotImplementedError

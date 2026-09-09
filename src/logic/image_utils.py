@@ -52,20 +52,27 @@ def save_images_to_folder(images: List[Tuple[str, Image.Image]], out_folder: str
 def square_crop(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image:
     """
     Crop a square region centered on the bounding box (x, y, w, h).
-    The square size is the max of w, h, clipped to image boundaries.
+    The square size is max(w, h), bounded by image dimensions, and shifted
+    to stay within image boundaries without truncating into a non-square rectangle.
     Args:
         img: Input image.
         x, y, w, h: Bounding box coordinates and size.
     Returns:
         Cropped square image.
     """
-    size = max(w, h)
+    size = min(max(w, h), img.width, img.height)
     cx, cy = x + w // 2, y + h // 2
-    left = max(cx - size // 2, 0)
-    top = max(cy - size // 2, 0)
-    right = min(left + size, img.width)
-    bottom = min(top + size, img.height)
-    return img.crop((left, top, right, bottom))
+    left = cx - size // 2
+    top = cy - size // 2
+    if left < 0:
+        left = 0
+    elif left + size > img.width:
+        left = img.width - size
+    if top < 0:
+        top = 0
+    elif top + size > img.height:
+        top = img.height - size
+    return img.crop((left, top, left + size, top + size))
 
 def square_crop_expand(img: Image.Image, x: int, y: int, w: int, h: int, expand_ratio: float = 1.4) -> Image.Image:
     """
@@ -84,21 +91,20 @@ def square_crop_expand(img: Image.Image, x: int, y: int, w: int, h: int, expand_
         Cropped square image.
     """
     base_size = max(w, h)
-    cx, cy = x + w // 2, y + h // 2
-
     target_size = int(base_size * expand_ratio)
-
-    max_half_size = min(cx, img.width - cx, cy, img.height - cy)
-    max_size = int(max_half_size * 2)
-
-    size = min(target_size, max_size)
-
-    left = int(cx - size // 2)
-    top = int(cy - size // 2)
-    right = left + size
-    bottom = top + size
-
-    return img.crop((left, top, right, bottom))
+    size = min(target_size, img.width, img.height)
+    cx, cy = x + w // 2, y + h // 2
+    left = cx - size // 2
+    top = cy - size // 2
+    if left < 0:
+        left = 0
+    elif left + size > img.width:
+        left = img.width - size
+    if top < 0:
+        top = 0
+    elif top + size > img.height:
+        top = img.height - size
+    return img.crop((left, top, left + size, top + size))
 
 def square_crop_max_space(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image:
     """
