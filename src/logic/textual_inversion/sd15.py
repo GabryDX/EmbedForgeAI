@@ -175,6 +175,16 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
     def get_trainable_embedding_params(self):
         return [self.embedding_layer.weight]
 
+    def zero_non_placeholder_grads(self):
+        if self.embedding_layer.weight.grad is not None:
+            mask = torch.ones(
+                self.embedding_layer.weight.shape[0],
+                dtype=torch.bool,
+                device=self.embedding_layer.weight.grad.device,
+            )
+            mask[self.token_id] = False
+            self.embedding_layer.weight.grad[mask] = 0.0
+
     def restore_non_placeholder_embeddings(self):
         with torch.no_grad():
             orig = self.original_embeddings.to(self.embedding_layer.weight.device)
@@ -208,6 +218,32 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
 
         torch.save({self.args.placeholder_token: learned_embedding}, save_path)
         logging.info(f"Learned embedding saved to {save_path}")
+
+        # Also export as .safetensors (compatible with ComfyUI, Automatic1111/Forge, InvokeAI)
+        try:
+            import safetensors.torch
+            st_filename = (
+                f"learned_embeds_{token_name}.safetensors"
+                if global_step is None
+                else f"learned_embeds_{token_name}_step_{global_step}.safetensors"
+            )
+            st_path = os.path.join(self.embeddings_dir, st_filename)
+            emb_tensor = learned_embedding.contiguous()
+            tensors_dict = {
+                "emb_params": emb_tensor,
+                self.args.placeholder_token: emb_tensor,
+            }
+            metadata = {
+                "format": "pt",
+                "name": token_name,
+                "sd_model": "sd15",
+                "placeholder_token": self.args.placeholder_token,
+            }
+            safetensors.torch.save_file(tensors_dict, st_path, metadata=metadata)
+            logging.info(f"Safetensors embedding saved to {st_path}")
+        except Exception as e:
+            logging.warning(f"Could not save .safetensors embedding: {e}")
+
         return save_path
 
     def save_final_artifacts(self):
