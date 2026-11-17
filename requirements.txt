@@ -14,4 +14,4 @@ tqdm
 safetensors
 matplotlib
 bitsandbytes
-xformers==0.0.29.post3
+xformers==0.0.36
