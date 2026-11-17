@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Optional, Sequence, Callable
 
-from .image_utils import read_images_from_folder, save_images_to_folder
+from PIL import Image
+from .image_utils import is_image_file, read_images_from_folder, save_images_to_folder
 
 
 class DataPreparationPipeline:
@@ -148,6 +150,110 @@ class DataPreparationPipeline:
 
         return normalized
 
+    def run_streaming(
+        self,
+        input_path: str,
+        output_path: str,
+        steps_to_run: Optional[Sequence[int]] = None,
+        callbacks: Optional[dict] = None,
+        should_stop: Optional[Callable[[], bool]] = None,
+    ) -> None:
+        """
+        Process images one-by-one from input_path to output_path.
+        Maintains O(1) RAM usage regardless of dataset size and streams progress.
+        """
+        def call_cb(name, *args, **kwargs):
+            if callbacks and name in callbacks:
+                try:
+                    callbacks[name](*args, **kwargs)
+                except Exception as ex:
+                    print(f"Callback {name} error: {ex}")
+
+        def is_cancelled():
+            return should_stop is not None and should_stop()
+
+        in_p = Path(input_path)
+        out_p = Path(output_path)
+        out_p.mkdir(parents=True, exist_ok=True)
+
+        if not in_p.exists() or not in_p.is_dir():
+            raise ValueError(f"Input path is not a valid folder: {in_p}")
+
+        steps = self._normalize_steps_to_run(steps_to_run)
+        image_steps = [s for s in steps if s in (1, 2, 3)]
+        total_phases = (1 if image_steps else 0) + (1 if 4 in steps else 0)
+
+        call_cb("on_status", "Starting data preparation (streaming)...")
+        current_phase = 0
+
+        try:
+            if image_steps:
+                current_phase += 1
+                call_cb("on_status", "Processing images (streaming mode)...")
+                call_cb("on_progress", current_phase - 1, total_phases, "Processing images...")
+
+                image_files = [f for f in sorted(os.listdir(in_p)) if is_image_file(str(in_p / f))]
+                if not image_files:
+                    raise ValueError(f"No valid image files found in {in_p}")
+
+                total_images = len(image_files)
+                step_map = {step_num: (step_func, step_kwargs) for step_num, _, step_func, step_kwargs in self.steps}
+
+                for idx, fname in enumerate(image_files, 1):
+                    if is_cancelled():
+                        call_cb("on_status", "Cancelled by user.")
+                        return
+
+                    call_cb("on_subprogress", idx, total_images, fname)
+                    img_path = str(in_p / fname)
+                    try:
+                        with Image.open(img_path) as im:
+                            im.load()
+                            current_items = [(fname, im.copy())]
+                    except Exception as e:
+                        print(f"Skipping {fname}: {e}")
+                        continue
+
+                    for step_num in image_steps:
+                        step_func, step_kwargs = step_map[step_num]
+                        current_items = step_func(current_items, **step_kwargs) if step_kwargs else step_func(current_items)
+                        if not current_items:
+                            break
+
+                    if current_items:
+                        save_images_to_folder(current_items, str(out_p))
+
+                call_cb("on_progress", current_phase, total_phases, "Finished image processing")
+
+            if 4 in steps:
+                if is_cancelled():
+                    call_cb("on_status", "Cancelled by user.")
+                    return
+
+                current_phase += 1
+                call_cb("on_status", "Generating captions...")
+                call_cb("on_progress", current_phase - 1, total_phases, "Generating captions...")
+
+                caption_target = out_p if image_steps else in_p
+                step4_entry = next(s for s in self.steps if s[0] == 4)
+                _, _, step_func, step_kwargs = step4_entry
+                self._run_step4(
+                    step_func=step_func,
+                    output_path=caption_target,
+                    step_kwargs=step_kwargs,
+                    callbacks=callbacks,
+                    should_stop=should_stop,
+                )
+                call_cb("on_progress", current_phase, total_phases, "Finished captions")
+
+            call_cb("on_status", "Data preparation completed successfully!")
+            call_cb("on_progress", total_phases, total_phases, "Completed")
+            call_cb("on_complete")
+
+        except Exception as e:
+            call_cb("on_error", str(e))
+            raise
+
     def run(
         self,
         input_path: str,
@@ -155,6 +261,7 @@ class DataPreparationPipeline:
         steps_to_run: Optional[Sequence[int]] = None,
         callbacks: Optional[dict] = None,
         should_stop: Optional[Callable[[], bool]] = None,
+        streaming: bool = True,
     ) -> None:
         """
         Run specified steps in order.
@@ -166,7 +273,16 @@ class DataPreparationPipeline:
                           If None, runs all steps.
             callbacks: Dict with optional handlers: 'on_status', 'on_progress', 'on_subprogress', 'on_complete', 'on_error'
             should_stop: Callable returning True if cancellation was requested.
+            streaming: If True (default), processes images sequentially with O(1) RAM usage.
         """
+        if streaming:
+            return self.run_streaming(
+                input_path=input_path,
+                output_path=output_path,
+                steps_to_run=steps_to_run,
+                callbacks=callbacks,
+                should_stop=should_stop,
+            )
         def call_cb(name, *args, **kwargs):
             if callbacks and name in callbacks:
                 try:

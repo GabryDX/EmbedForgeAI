@@ -411,6 +411,12 @@ class TextualInversionTrainingUI:
         ttk.Button(tools_frame, text="Set Workers to CPU Cores", command=self.set_workers_to_cpu).grid(
             row=0, column=1, sticky=tk.W, pady=4, padx=5
         )
+        ttk.Button(tools_frame, text="Open Output Directory", command=self.open_output_dir).grid(
+            row=0, column=2, sticky=tk.W, pady=4, padx=5
+        )
+        ttk.Button(tools_frame, text="System & GPU Diagnostics", command=self.show_system_diagnostics).grid(
+            row=0, column=3, sticky=tk.W, pady=4, padx=5
+        )
 
         row_index += 1
 
@@ -453,6 +459,21 @@ class TextualInversionTrainingUI:
         if folder_selected:
             self.dataset_folder_var.set(folder_selected)
         lr.schedule_lr_preview_update(self)
+
+    def open_output_dir(self):
+        folder = self.output_dir_var.get().strip()
+        if not folder or not os.path.exists(folder):
+            messagebox.showinfo("Information", "Output directory does not exist yet.")
+            return
+        from src.logic.system_info import open_folder_in_file_manager
+        open_folder_in_file_manager(folder)
+
+    def show_system_diagnostics(self):
+        from src.logic.system_info import format_diagnostics_report, get_system_diagnostics
+        folder = self.output_dir_var.get().strip() or "."
+        diag = get_system_diagnostics(folder)
+        report = format_diagnostics_report(diag)
+        messagebox.showinfo("System & GPU Diagnostics", report)
 
     def show_help_window(self):
         import tkinter.font as tkfont
