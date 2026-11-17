@@ -62,6 +62,26 @@ class TestImageUtils(unittest.TestCase):
         self.assertEqual(crop_exp.width, crop_exp.height)
         self.assertEqual(crop_exp.width, 100)
 
+    def test_is_image_file_dimension_limit(self):
+        real_img = os.path.join(self.temp_dir.name, "small.png")
+        img = Image.new("RGB", (64, 64), color="blue")
+        img.save(real_img)
+        # Passes with standard limit
+        self.assertTrue(is_image_file(real_img, max_dimension=100))
+        # Fails when dimensions exceed max_dimension
+        self.assertFalse(is_image_file(real_img, max_dimension=32))
+
+    def test_save_images_path_traversal_protection(self):
+        img = Image.new("RGB", (32, 32), color="red")
+        out_dir = os.path.join(self.temp_dir.name, "safe_out")
+        # Attempt path traversal in filename
+        malicious_images = [("../../../escaped.png", img)]
+        save_images_to_folder(malicious_images, out_dir)
+
+        # File must be stored strictly inside safe_out as escaped.png
+        self.assertTrue(os.path.isfile(os.path.join(out_dir, "escaped.png")))
+        self.assertFalse(os.path.isfile(os.path.join(self.temp_dir.name, "escaped.png")))
+
 
 if __name__ == "__main__":
     unittest.main()

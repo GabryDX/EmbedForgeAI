@@ -168,7 +168,9 @@ flowchart TD
 | SEC-05 | Python launcher interpreter fallback in `run.sh` | Low | **Fixed** | `run.sh` |
 | SEC-06 | Python 3.12+ `datetime.utcnow()` deprecation warning | Informational | **Fixed** | `src/logic/textual_inversion/common.py` |
 | SEC-07 | Pickle deserialization risk | High | **Mitigated** | Defaulting to `.safetensors` export |
-| SEC-08 | Shell injection risk via `source .env` | Medium | **Documented** | Permissions documented in `SECURITY.md` |
+| SEC-08 | Shell injection risk via `source .env` | Medium | **Fixed** | Safe key=value loop in `run.sh`, `run_manual.sh` |
+| SEC-09 | Image decompression bomb defense ($16384^2$ limit) | Medium | **Fixed** | `src/logic/image_utils.py`, `step4_create_captions.py` |
+| SEC-10 | Path traversal protection on dataset output filenames | Low | **Fixed** | `src/logic/image_utils.py` (`save_images_to_folder`) |
 
 ---
 

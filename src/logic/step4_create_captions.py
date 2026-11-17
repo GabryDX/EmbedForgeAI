@@ -115,6 +115,9 @@ def prepare_image(image_path: Path, max_image_size: Optional[int] = 1024) -> Ima
         Image.Image: Processed PIL Image object.
     """
     with Image.open(image_path) as img:
+        w, h = img.size
+        if w > 16384 or h > 16384:
+            raise ValueError(f"Image dimensions ({w}x{h}) exceed maximum allowed safety limit.")
         image = img.convert("RGB")
         if max_image_size and max_image_size > 0:
             image.thumbnail((max_image_size, max_image_size), Image.Resampling.LANCZOS)

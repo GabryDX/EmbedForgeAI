@@ -1,11 +1,24 @@
 #!/bin/bash
 set -e  # Exit immediately if a command exits with a non-zero status
-# Load environment variables from .env file if it exists
+# Load environment variables safely from .env file if it exists
 if [ -f .env ]; then
-    set -a
-    # shellcheck disable=SC1091
-    source .env
-    set +a
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"  # Trim leading whitespace
+        line="${line%"${line##*[![:space:]]}"}"  # Trim trailing whitespace
+        case "$line" in
+            \#*|"") continue ;;  # Skip comments and empty lines
+            [A-Za-z_][A-Za-z0-9_]*=*)
+                key="${line%%=*}"
+                val="${line#*=}"
+                # Strip optional enclosing quotes
+                val="${val%\"}"
+                val="${val#\"}"
+                val="${val%\'}"
+                val="${val#\'}"
+                export "$key=$val"
+                ;;
+        esac
+    done < .env
 fi
 
 # Activate virtual environment
