@@ -1,13 +1,6 @@
-import tkinter as tk
-from src.ui.ui_main import TextualInversionUI
-
-
-def main():
-    root = tk.Tk()
-    _ = TextualInversionUI(root)
-    root.mainloop()
-
+from src.ui.ui_main import main
 
 if __name__ == "__main__":
     main()
+
 

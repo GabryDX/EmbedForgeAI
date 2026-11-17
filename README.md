@@ -1,5 +1,6 @@
 # EmbedForgeAI
 
+[![CI](https://github.com/GabryDX/EmbedForgeAI/actions/workflows/ci.yml/badge.svg)](https://github.com/GabryDX/EmbedForgeAI/actions/workflows/ci.yml)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0+-ee4c2c.svg)](https://pytorch.org/)
 [![Diffusers](https://img.shields.io/badge/🤗%20Diffusers-0.20+-orange.svg)](https://github.com/huggingface/diffusers)
@@ -18,9 +19,15 @@ Whether you want to train a custom concept, an art style, or a character face em
   - **Step 2: Face & Body Identification & Crop**: Detects subjects with Haar Cascades or YOLOv8 (nano to xlarge) and Dlib face models. Offers tight square, expanded square, and maximum available crop modes.
   - **Step 3: Normalization**: Resizes images to standardized training dimensions (512x512, 768x768, or 1024x1024 for SDXL) with unified padding.
   - **Step 4: AI Caption Generation**: Automatically generates rich descriptive or concise captions using BLIP / BLIP-2 models, with custom token replacement (e.g. replacing `"man"` with `"<my_token>"`).
-- 🖥️ **Responsive Desktop GUI**:
+  - **Streaming Pipeline ($O(1)$ RAM)**: Sequential image-by-image processing ensures low, flat memory usage even on datasets with thousands of high-resolution images.
+- 🖥️ **Responsive Desktop GUI & System Diagnostics**:
   - Built with Tkinter and asynchronous daemon worker threads. The UI never locks up during heavy AI inference.
   - Live progress bars, dynamic step indicators, real-time EMA loss and raw loss plotting, and cooperative **Stop / Cancel** support.
+  - Integrated **System & GPU Diagnostics** with live CUDA detection, VRAM headroom reporting, and disk usage analysis.
+  - One-click native folder openers for output directories on Windows, Linux, and macOS.
+- 🚀 **CLI Entrypoint & Packaging**:
+  - Direct global command: run `embedforge` from any terminal after installation (`pip install -e .`).
+  - Native automated environment loading (`.env`) without shell code injection risks.
 - 🧠 **Dual Architecture Support (SD 1.5 & SDXL)**:
   - **Stable Diffusion 1.5**: Single CLIP-ViT-L text encoder.
   - **SDXL 1.0**: Full dual text encoder training (CLIP-ViT-L + OpenCLIP-bigG) with pooled prompt conditioning.
@@ -76,10 +83,13 @@ cp .env.example .env
 ### Graphical User Interface (GUI)
 Launch the main application dashboard:
 ```bash
-# Linux / macOS
+# Direct CLI command (if installed via pip install -e .)
+embedforge
+
+# Linux / macOS launcher
 ./run.sh
 
-# Windows
+# Windows launcher
 run.bat
 
 # Or directly via Python

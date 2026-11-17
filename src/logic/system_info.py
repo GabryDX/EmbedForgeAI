@@ -98,3 +98,33 @@ def open_folder_in_file_manager(folder_path: str) -> bool:
     except Exception as e:
         print(f"Could not open folder in file manager: {e}")
         return False
+
+
+def load_dotenv_if_present(env_path: str = ".env") -> Dict[str, str]:
+    """
+    Safely load key-value pairs from a .env file into os.environ.
+    Ignores comments, empty lines, and preserves existing environment variables.
+    Does not execute shell commands or require external dependencies.
+    """
+    loaded: Dict[str, str] = {}
+    if not os.path.exists(env_path):
+        return loaded
+
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if "=" in line:
+                    key, val = line.split("=", 1)
+                    key = key.strip()
+                    val = val.strip().strip("'\"")
+                    if key and key not in os.environ:
+                        os.environ[key] = val
+                        loaded[key] = val
+    except Exception as e:
+        print(f"Warning: Could not parse .env file: {e}")
+
+    return loaded
+

@@ -1,8 +1,11 @@
+import os
+import tempfile
 import unittest
 from unittest.mock import patch
 from src.logic.system_info import (
-    get_system_diagnostics,
     format_diagnostics_report,
+    get_system_diagnostics,
+    load_dotenv_if_present,
     open_folder_in_file_manager,
 )
 
@@ -47,6 +50,46 @@ class TestSystemInfo(unittest.TestCase):
     def test_open_folder_in_file_manager_success(self, mock_run):
         mock_run.return_value = None
         self.assertTrue(open_folder_in_file_manager("."))
+
+    def test_load_dotenv_non_existent(self):
+        result = load_dotenv_if_present("/path/to/nonexistent/.env")
+        self.assertEqual(result, {})
+
+    def test_load_dotenv_valid_parsing(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("# Sample comment\n\nTEST_EMBED_KEY_1=my_secret_token\nTEST_EMBED_KEY_2='quoted_value'\n")
+            temp_path = f.name
+
+        try:
+            # Clean up prior state if set
+            os.environ.pop("TEST_EMBED_KEY_1", None)
+            os.environ.pop("TEST_EMBED_KEY_2", None)
+
+            loaded = load_dotenv_if_present(temp_path)
+            self.assertEqual(loaded.get("TEST_EMBED_KEY_1"), "my_secret_token")
+            self.assertEqual(loaded.get("TEST_EMBED_KEY_2"), "quoted_value")
+            self.assertEqual(os.environ.get("TEST_EMBED_KEY_1"), "my_secret_token")
+            self.assertEqual(os.environ.get("TEST_EMBED_KEY_2"), "quoted_value")
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            os.environ.pop("TEST_EMBED_KEY_1", None)
+            os.environ.pop("TEST_EMBED_KEY_2", None)
+
+    def test_load_dotenv_preserve_existing(self):
+        os.environ["TEST_PREEXISTING"] = "initial_val"
+        with tempfile.NamedTemporaryFile("w", delete=False) as f:
+            f.write("TEST_PREEXISTING=new_val\n")
+            temp_path = f.name
+
+        try:
+            loaded = load_dotenv_if_present(temp_path)
+            self.assertNotIn("TEST_PREEXISTING", loaded)
+            self.assertEqual(os.environ.get("TEST_PREEXISTING"), "initial_val")
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
+            os.environ.pop("TEST_PREEXISTING", None)
 
 
 if __name__ == "__main__":

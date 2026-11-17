@@ -61,7 +61,7 @@ dev = [
 ]
 
 [project.scripts]
-embedforge = "main:main"
+embedforge = "src.ui.ui_main:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
