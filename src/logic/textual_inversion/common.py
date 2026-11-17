@@ -4,7 +4,7 @@ import math
 import os
 from collections import deque
 from contextlib import nullcontext
-from datetime import datetime
+from datetime import datetime, timezone
 
 import torch
 from PIL import Image
@@ -277,7 +277,7 @@ class BaseTextualInversionTrainer:
             "resolved_learning_rate": getattr(self, "lr_config", None),
             "loss_ema_beta": self.loss_ema_beta,
             "loss_window_size": self.loss_window.maxlen,
-            "timestamp": datetime.utcnow().isoformat() + "Z",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         metadata.update(self.get_metadata_extra())
 

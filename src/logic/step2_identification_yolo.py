@@ -47,13 +47,18 @@ class YoloFaceBodyCropper:
 
         # Only load person model if body detection is enabled
         self.person_model = None
+        models_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+            'models', 'step2'
+        )
+
+        body_name = self.model_body[:-3] if self.model_body.endswith('.pt') else self.model_body
+        face_name = self.model_face[:-3] if self.model_face.endswith('.pt') else self.model_face
+
         if self.detection_target == 'body_or_face':
-            self.person_model = YOLO(
-                os.path.join(
-                    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-                    'models', 'step2', f'{self.model_body}.pt'
-                )
-            )
+            body_local_path = os.path.join(models_dir, f'{body_name}.pt')
+            body_target = body_local_path if os.path.exists(body_local_path) else f'{body_name}.pt'
+            self.person_model = YOLO(body_target)
 
         if self.model_face == 'dlib':
             self.face_detector_type = 'dlib'
@@ -66,12 +71,9 @@ class YoloFaceBodyCropper:
             self.face_model = None
         else:
             self.face_detector_type = 'yolo'
-            self.face_model = YOLO(
-                os.path.join(
-                    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-                    'models', 'step2', f'{self.model_face}.pt'
-                )
-            )
+            face_local_path = os.path.join(models_dir, f'{face_name}.pt')
+            face_target = face_local_path if os.path.exists(face_local_path) else f'{face_name}.pt'
+            self.face_model = YOLO(face_target)
             self.face_detector = None
 
     def detect_person(self, pil_image: Image.Image) -> Optional[Tuple[int, int, int, int]]:
@@ -185,7 +187,9 @@ class YoloFaceBodyCropper:
         if os.path.isdir(input_path):
             images = read_images_from_folder(input_path)
         elif os.path.isfile(input_path) and is_image_file(input_path):
-            images = [(os.path.basename(input_path), Image.open(input_path))]
+            with Image.open(input_path) as img:
+                img.load()
+                images = [(os.path.basename(input_path), img.copy())]
         else:
             print("Input must be an image file or a folder containing image files.")
             return

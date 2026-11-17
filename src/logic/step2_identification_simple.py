@@ -69,7 +69,8 @@ class BodyFaceCropper:
             Optional[Tuple[int, int, int, int, str]]:
                 (x, y, w, h, type) if detected, where type is 'body' or 'face'; otherwise None.
         """
-        image_cv = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+        rgb_image = image.convert("RGB")
+        image_cv = cv2.cvtColor(np.array(rgb_image), cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(image_cv, cv2.COLOR_BGR2GRAY)
 
         face_cascade = cv2.CascadeClassifier(
@@ -169,9 +170,10 @@ class BodyFaceCropper:
             if out_images:
                 save_images_to_folder(out_images, input_path + "_crop")
         elif os.path.isfile(input_path):
-            img = Image.open(input_path)
-            fname = os.path.basename(input_path)
-            out_images = self.process_images([(fname, img)])
+            with Image.open(input_path) as img:
+                img.load()
+                fname = os.path.basename(input_path)
+                out_images = self.process_images([(fname, img.copy())])
             if out_images:
                 save_images_to_folder(out_images, os.path.dirname(input_path))
         else:
