@@ -466,8 +466,29 @@ class TextualInversionDataPreparationUI:
         self.help_button = ttk.Button(button_frame, text="Help / FAQ", command=self.show_help_window)
         self.help_button.pack(side=tk.LEFT, padx=5)
 
+        self.open_output_button = ttk.Button(button_frame, text="Open Output Folder", command=self.open_output_folder)
+        self.open_output_button.pack(side=tk.LEFT, padx=5)
+
+        self.diag_button = ttk.Button(button_frame, text="System Diagnostics", command=self.show_system_diagnostics)
+        self.diag_button.pack(side=tk.LEFT, padx=5)
+
         self.exit_button = ttk.Button(button_frame, text="Exit", command=self._on_closing)
         self.exit_button.pack(side=tk.LEFT, padx=5)
+
+    def open_output_folder(self):
+        folder = self.output_folder_var.get().strip()
+        if not folder or not Path(folder).exists():
+            messagebox.showinfo("Information", "Output folder does not exist yet.")
+            return
+        from src.logic.system_info import open_folder_in_file_manager
+        open_folder_in_file_manager(folder)
+
+    def show_system_diagnostics(self):
+        from src.logic.system_info import get_system_diagnostics, format_diagnostics_report
+        folder = self.output_folder_var.get().strip() or "."
+        diag = get_system_diagnostics(folder)
+        report = format_diagnostics_report(diag)
+        messagebox.showinfo("System Diagnostics", report)
 
     def show_help_window(self):
         import os
