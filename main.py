@@ -4,7 +4,7 @@ from src.ui.ui_main import TextualInversionUI
 
 def main():
     root = tk.Tk()
-    app = TextualInversionUI(root)
+    _ = TextualInversionUI(root)
     root.mainloop()
 
 

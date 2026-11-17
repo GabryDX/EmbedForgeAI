@@ -58,6 +58,10 @@ class TestImageUtils(unittest.TestCase):
         self.assertEqual(crop.width, crop.height)
         self.assertEqual(crop.width, 100)
 
+        crop_exp = square_crop_expand(img, x=50, y=50, w=0, h=0, expand_ratio=1.2)
+        self.assertEqual(crop_exp.width, crop_exp.height)
+        self.assertEqual(crop_exp.width, 100)
+
 
 if __name__ == "__main__":
     unittest.main()
