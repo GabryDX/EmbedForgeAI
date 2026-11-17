@@ -34,11 +34,13 @@ class SimpleMarkdownText(tkscroll.ScrolledText):
         self.tag_char_re = re.compile(r"[*_]")
 
         max_heading = 3
-        for i in range(1, max_heading + 1):
+        heading_multipliers = {1: 1.6, 2: 1.3, 3: 1.1}
+        for level in range(1, max_heading + 1):
+            mult = heading_multipliers.get(level, 1.1)
             header_font = tkfont.Font(**default_font.configure())
-            header_font.configure(size=int(default_size * i + 3), weight="bold")
+            header_font.configure(size=int(default_size * mult + 2), weight="bold")
             self.tag_configure(
-                "#" * (max_heading - i), font=header_font, spacing3=default_size
+                "#" * level, font=header_font, spacing3=default_size
             )
 
         lmargin2 = em + default_font.measure("\u2022 ")
@@ -72,9 +74,15 @@ class SimpleMarkdownText(tkscroll.ScrolledText):
                 self.insert("end", line)
 
             elif line.startswith("#"):
-                tag = re.match(r"(#+) (.*)", line)
-                line = tag.group(2)
-                self.insert("end", line, tag.group(1))
+                tag = re.match(r"(#+)\s+(.*)", line)
+                if tag:
+                    hashes = tag.group(1)
+                    if len(hashes) > 3:
+                        hashes = "###"
+                    line = tag.group(2)
+                    self.insert("end", line, hashes)
+                else:
+                    self.insert("end", line)
 
             elif line.startswith("* "):
                 line = line[2:]

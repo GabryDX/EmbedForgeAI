@@ -10,25 +10,30 @@ def is_image_file(file_path: str) -> bool:
     if not any(file_path.lower().endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.gif', '.webp']):
         return False
     
-    # Strong verification by attempting to open
+    # Strong verification by attempting to open and verify
     try:
         with Image.open(file_path) as img:
+            img.verify()
             return True
     except Exception:
         return False
 
 def read_images_from_folder(folder: str) -> List[Tuple[str, Image.Image]]:
     """
-    Load all supported images from a folder.
-    Returns: List of (filename, PIL.Image) tuples.
+    Load all supported images from a folder in deterministic sorted order.
+    Returns: List of (filename, PIL.Image) tuples with closed file descriptors.
     """
     images = []
-    for fname in os.listdir(folder):
+    if not os.path.isdir(folder):
+        return images
+
+    for fname in sorted(os.listdir(folder)):
         path = os.path.join(folder, fname)
         if is_image_file(path):
             try:
-                img = Image.open(path)
-                images.append((fname, img))
+                with Image.open(path) as img:
+                    img.load()
+                    images.append((fname, img.copy()))
             except Exception as e:
                 print(f"Skipping {fname}: {e}")
     return images
@@ -60,7 +65,10 @@ def square_crop(img: Image.Image, x: int, y: int, w: int, h: int) -> Image.Image
     Returns:
         Cropped square image.
     """
-    size = min(max(w, h), img.width, img.height)
+    base_dim = max(w, h)
+    if base_dim <= 0:
+        base_dim = min(img.width, img.height)
+    size = min(base_dim, img.width, img.height)
     cx, cy = x + w // 2, y + h // 2
     left = cx - size // 2
     top = cy - size // 2
@@ -91,6 +99,8 @@ def square_crop_expand(img: Image.Image, x: int, y: int, w: int, h: int, expand_
         Cropped square image.
     """
     base_size = max(w, h)
+    if base_size <= 0:
+        base_size = min(img.width, img.height)
     target_size = int(base_size * expand_ratio)
     size = min(target_size, img.width, img.height)
     cx, cy = x + w // 2, y + h // 2

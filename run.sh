@@ -17,5 +17,15 @@ elif [ -f venv/bin/activate ]; then
     source venv/bin/activate || { echo "Failed to activate virtual environment (venv)"; exit 1; }
 fi
 
-python main.py
+# Select python interpreter portably
+if command -v python &>/dev/null; then
+    PYTHON_CMD="python"
+elif command -v python3 &>/dev/null; then
+    PYTHON_CMD="python3"
+else
+    echo "Error: Python interpreter not found. Please install Python 3.10+."
+    exit 1
+fi
+
+"$PYTHON_CMD" main.py
 

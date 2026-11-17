@@ -279,7 +279,8 @@ class CaptionedImageDataset(Dataset):
         Returns:
             torch.Tensor: The preprocessed image tensor (C, H, W) in [-1, 1] range.
         """
-        image = Image.open(img_path).convert("RGB")
+        with Image.open(img_path) as im:
+            image = im.convert("RGB")
 
         if self.center_crop:
             width, height = image.size
