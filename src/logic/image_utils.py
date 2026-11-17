@@ -9,7 +9,7 @@ def is_image_file(file_path: str) -> bool:
     # Fast pre-check by extension
     if not any(file_path.lower().endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.gif', '.webp']):
         return False
-    
+
     # Strong verification by attempting to open and verify
     try:
         with Image.open(file_path) as img:

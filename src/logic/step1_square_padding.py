@@ -27,9 +27,9 @@ class ImagePadder:
         # Early return if already square
         if width == height:
             return img
-        
+
         size = max(width, height)
-        
+
         # Choose background: transparent for alpha modes, white otherwise
         if img.mode in ('RGBA', 'LA'):
             background = (0, 0, 0, 0)
@@ -67,7 +67,7 @@ class ImagePadder:
             for fname, img in images
         ]
         return out_images
-    
+
     @staticmethod
     def process_folder(images: List[Tuple[str, Image.Image]], out_folder: str) -> None:
         """
