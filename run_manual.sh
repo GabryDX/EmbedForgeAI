@@ -61,12 +61,25 @@ fi
 PARENT_FOLDER="$(dirname "$FOLDER_PATH")"
 FOLDER_BASE="$(basename "$FOLDER_PATH")"
 
-# Load environment variables from .env if present
+# Load environment variables safely from .env if present
 if [ -f .env ]; then
-    set -a
-    # shellcheck disable=SC1091
-    source .env
-    set +a
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line#"${line%%[![:space:]]*}"}"  # Trim leading whitespace
+        line="${line%"${line##*[![:space:]]}"}"  # Trim trailing whitespace
+        case "$line" in
+            \#*|"") continue ;;  # Skip comments and empty lines
+            [A-Za-z_][A-Za-z0-9_]*=*)
+                key="${line%%=*}"
+                val="${line#*=}"
+                # Strip optional enclosing quotes
+                val="${val%\"}"
+                val="${val#\"}"
+                val="${val%\'}"
+                val="${val#\'}"
+                export "$key=$val"
+                ;;
+        esac
+    done < .env
 fi
 
 # Activate virtual environment

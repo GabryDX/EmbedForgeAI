@@ -2,18 +2,23 @@ import os
 from typing import List, Tuple
 from PIL import Image
 
-def is_image_file(file_path: str) -> bool:
+MAX_IMAGE_DIMENSION = 16384  # Reasonable upper bound per side to prevent decompression bombs
+
+def is_image_file(file_path: str, max_dimension: int = MAX_IMAGE_DIMENSION) -> bool:
     """
-    Check if a file is a valid image (by extension and format verification).
+    Check if a file is a valid image (by extension, format verification, and dimension sanity check).
     """
     # Fast pre-check by extension
     if not any(file_path.lower().endswith(ext) for ext in ['.jpg', '.jpeg', '.png', '.bmp', '.tiff', '.gif', '.webp']):
         return False
 
-    # Strong verification by attempting to open and verify
+    # Strong verification by attempting to open and verify dimensions
     try:
         with Image.open(file_path) as img:
             img.verify()
+            w, h = img.size
+            if w <= 0 or h <= 0 or w > max_dimension or h > max_dimension:
+                return False
             return True
     except Exception:
         return False
@@ -40,14 +45,15 @@ def read_images_from_folder(folder: str) -> List[Tuple[str, Image.Image]]:
 
 def save_images_to_folder(images: List[Tuple[str, Image.Image]], out_folder: str) -> None:
     """
-    Save images to a folder.
+    Save images to a folder, guarding against path traversal in filenames.
     Args:
         images: List of (filename, PIL.Image) tuples.
         out_folder: Output directory path.
     """
     os.makedirs(out_folder, exist_ok=True)
     for fname, img in images:
-        out_path = os.path.join(out_folder, fname)
+        safe_fname = os.path.basename(fname)
+        out_path = os.path.join(out_folder, safe_fname)
         try:
             img.save(out_path)
             print(f"Saved: {out_path}")
