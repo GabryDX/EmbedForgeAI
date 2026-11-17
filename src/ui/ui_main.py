@@ -59,7 +59,14 @@ class TextualInversionUI:
             command=open_train_textual_inversion_window
         ).pack(padx=10, pady=5)
 
-if __name__ == "__main__":
+
+def main():
+    from src.logic.system_info import load_dotenv_if_present
+    load_dotenv_if_present()
     root = tk.Tk()
-    app = TextualInversionUI(root)
+    _ = TextualInversionUI(root)
     root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
