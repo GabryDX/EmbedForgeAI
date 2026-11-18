@@ -60,17 +60,22 @@ class TextualInversionDataPreparationUI:
             row=0, column=1, padx=(0, 5), pady=3
         )
 
+        self.dataset_inspector_label = ttk.Label(setup_frame, text="", font=("TkDefaultFont", 9))
+        self.dataset_inspector_label.grid(row=1, column=0, columnspan=2, sticky=tk.W, padx=2, pady=(0, 4))
+
         self.output_folder_entry = ttk.Entry(setup_frame, textvariable=self.output_folder_var, width=60)
-        self.output_folder_entry.grid(row=1, column=0, sticky=(tk.W, tk.E), padx=(0, 10), pady=3)
+        self.output_folder_entry.grid(row=2, column=0, sticky=(tk.W, tk.E), padx=(0, 10), pady=3)
 
         ttk.Button(setup_frame, text="Select Output Folder", command=self.select_output_folder).grid(
-            row=1, column=1, padx=(0, 5), pady=3
+            row=2, column=1, padx=(0, 5), pady=3
         )
 
         ttk.Label(
             setup_frame,
             text="Leave output folder empty to auto-create '<dataset>_processed'",
-        ).grid(row=2, column=0, columnspan=2, sticky=tk.W, pady=(5, 0))
+        ).grid(row=3, column=0, columnspan=2, sticky=tk.W, pady=(5, 0))
+
+        self.dataset_folder_var.trace_add("write", lambda *_: self._schedule_dataset_inspection())
 
     def _setup_step2(self):
         self.square_padding_var = tk.BooleanVar(value=True)
@@ -524,15 +529,47 @@ class TextualInversionDataPreparationUI:
             if not self.output_folder_var.get().strip():
                 self.output_folder_var.set(self._build_default_output_path(folder))
 
-            messagebox.showinfo("Dataset Folder Selected", f"Selected folder:\n{folder}")
-
     def select_output_folder(self):
         folder_selected = filedialog.askdirectory(title="Select Output Folder")
         if folder_selected:
             folder = str(Path(folder_selected))
             self.output_folder = folder
             self.output_folder_var.set(folder)
-            messagebox.showinfo("Output Folder Selected", f"Selected output folder:\n{folder}")
+
+    def _schedule_dataset_inspection(self):
+        folder = self.dataset_folder_var.get().strip()
+        if not folder:
+            self.dataset_inspector_label.config(text="")
+            return
+
+        def worker():
+            from src.logic.image_utils import inspect_dataset_folder
+            stats = inspect_dataset_folder(folder)
+
+            def update_ui():
+                if not self.root.winfo_exists():
+                    return
+                if not stats["exists"]:
+                    self.dataset_inspector_label.config(text="Directory does not exist", foreground="gray")
+                elif stats["image_count"] == 0:
+                    self.dataset_inspector_label.config(
+                        text="⚠️ No supported images found in selected folder (.jpg, .png, .webp, etc.)",
+                        foreground="#b35900",
+                    )
+                else:
+                    fmts = ", ".join(f"{cnt} {fmt}" for fmt, cnt in stats["formats"].items())
+                    res_str = ""
+                    if stats["min_res"] and stats["max_res"]:
+                        res_str = f" | Sizes: {stats['min_res'][0]}x{stats['min_res'][1]} ~ {stats['max_res'][0]}x{stats['max_res'][1]}"
+                    corrupt_str = f" | ⚠️ {stats['corrupt_count']} corrupted" if stats["corrupt_count"] > 0 else ""
+                    self.dataset_inspector_label.config(
+                        text=f"✓ Found {stats['image_count']} images ({fmts}){res_str}{corrupt_str}",
+                        foreground="#006622",
+                    )
+
+            self.root.after(0, update_ui)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _build_default_output_path(self, dataset_folder: str) -> str:
         base = Path(dataset_folder)
