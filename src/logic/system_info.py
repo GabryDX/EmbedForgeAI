@@ -108,6 +108,65 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
     return diagnostics
 
 
+def free_vram_cache() -> Dict[str, Any]:
+    """
+    Force Python garbage collection and release PyTorch CUDA allocator cache.
+    Returns dictionary with before/after memory measurements and freed space.
+    """
+    result: Dict[str, Any] = {
+        "cuda_available": False,
+        "before_free_gb": 0.0,
+        "after_free_gb": 0.0,
+        "freed_gb": 0.0,
+        "message": "CUDA is not available.",
+    }
+
+    try:
+        import gc
+        import torch
+
+        if not torch.cuda.is_available():
+            return result
+
+        result["cuda_available"] = True
+
+        # Measure before
+        try:
+            free_mem_before, _ = torch.cuda.mem_get_info()
+            result["before_free_gb"] = round(free_mem_before / (1024**3), 2)
+        except Exception:
+            pass
+
+        # Perform cleanup
+        gc.collect()
+        torch.cuda.empty_cache()
+        if hasattr(torch.cuda, "ipc_collect"):
+            try:
+                torch.cuda.ipc_collect()
+            except Exception:
+                pass
+
+        # Measure after
+        try:
+            free_mem_after, _ = torch.cuda.mem_get_info()
+            result["after_free_gb"] = round(free_mem_after / (1024**3), 2)
+            freed = max(0.0, result["after_free_gb"] - result["before_free_gb"])
+            result["freed_gb"] = round(freed, 2)
+        except Exception:
+            pass
+
+        if result["freed_gb"] > 0:
+            result["message"] = f"Successfully freed {result['freed_gb']:.2f} GB of cached VRAM."
+        else:
+            result["message"] = "CUDA cache emptied. VRAM was already minimized."
+
+    except Exception as e:
+        result["message"] = f"Cache cleanup encountered an error: {e}"
+
+    return result
+
+
+
 def format_diagnostics_report(diagnostics: Dict[str, Any]) -> str:
     """
     Format system diagnostics into a clean human-readable summary.
