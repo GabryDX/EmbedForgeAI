@@ -277,9 +277,15 @@ class TextualInversionTrainingUI:
             frame = ttk.LabelFrame(self.main_frame, text=section_title, padding="10")
             frame.grid(row=row_index, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
 
-            for i, field in enumerate(section_fields):
-                widgets = self._add_field(frame, i, field)
+            curr_row = 0
+            for field in section_fields:
+                widgets = self._add_field(frame, curr_row, field)
                 self._dynamic_widgets[field["label"]] = widgets
+                curr_row += 1
+                if section_title == "Paths / Model" and field["label"] == "Dataset Folder:":
+                    self.dataset_inspector_label = ttk.Label(frame, text="", font=("TkDefaultFont", 9))
+                    self.dataset_inspector_label.grid(row=curr_row, column=1, columnspan=3, sticky=tk.W, padx=(0, 5), pady=(0, 2))
+                    curr_row += 1
 
             row_index += 1
 
@@ -436,9 +442,58 @@ class TextualInversionTrainingUI:
 
         self.lr_scheduler_var.trace_add("write", lambda *_: lr.update_lr_scheduler_visibility(self))
         self.model_family_var.trace_add("write", self.on_model_family_changed)
+        self.dataset_folder_var.trace_add("write", lambda *_: self._schedule_dataset_inspection())
 
         lr.update_lr_scheduler_visibility(self)
         self.on_model_family_changed()
+        if self.dataset_folder_var.get().strip():
+            self._schedule_dataset_inspection()
+
+    def _schedule_dataset_inspection(self):
+        folder = self.dataset_folder_var.get().strip()
+        if not folder or not hasattr(self, "dataset_inspector_label"):
+            return
+
+        def worker():
+            from src.logic.image_utils import inspect_training_dataset_folder
+            stats = inspect_training_dataset_folder(folder)
+
+            def update_ui():
+                if not self.root.winfo_exists() or not hasattr(self, "dataset_inspector_label"):
+                    return
+                if not stats["exists"]:
+                    self.dataset_inspector_label.config(text="Directory does not exist", foreground="gray")
+                elif stats["image_count"] == 0:
+                    self.dataset_inspector_label.config(
+                        text="⚠️ No supported images found in dataset folder",
+                        foreground="#b35900",
+                    )
+                else:
+                    total = stats["image_count"]
+                    captioned = stats["captioned_count"]
+                    if captioned == total:
+                        self.dataset_inspector_label.config(
+                            text=f"✓ Found {total} images with matching .txt captions (100% captioned)",
+                            foreground="#006622",
+                        )
+                    else:
+                        missing = stats["missing_caption_count"]
+                        empty = stats.get("empty_caption_count", 0)
+                        warn_details = []
+                        if missing > 0:
+                            warn_details.append(f"{missing} missing .txt")
+                        if empty > 0:
+                            warn_details.append(f"{empty} empty .txt")
+                        details_str = ", ".join(warn_details)
+                        self.dataset_inspector_label.config(
+                            text=f"⚠️ {total} images found, but {details_str} caption files!",
+                            foreground="#b35900",
+                        )
+
+            self.root.after(0, update_ui)
+
+        import threading
+        threading.Thread(target=worker, daemon=True).start()
 
     def set_workers_to_cpu(self):
         cpu_count = os.cpu_count() or 2
