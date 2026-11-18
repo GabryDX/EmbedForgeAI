@@ -37,6 +37,7 @@ class TextualInversionTrainingUI:
         self.root.protocol("WM_DELETE_WINDOW", self.on_main_window_close)
 
     def _init_vars(self):
+        self.preset_profile_var = tk.StringVar(value="(Custom / Manual)")
         self.dataset_folder_var = tk.StringVar(value=DEFAULTS["dataset_folder"])
         self.output_dir_var = tk.StringVar(value=DEFAULTS["output_dir"])
         self.model_family_var = tk.StringVar(value=DEFAULTS["model_family"])
@@ -443,11 +444,18 @@ class TextualInversionTrainingUI:
         self.lr_scheduler_var.trace_add("write", lambda *_: lr.update_lr_scheduler_visibility(self))
         self.model_family_var.trace_add("write", self.on_model_family_changed)
         self.dataset_folder_var.trace_add("write", lambda *_: self._schedule_dataset_inspection())
+        self.preset_profile_var.trace_add("write", self._on_preset_changed)
 
         lr.update_lr_scheduler_visibility(self)
         self.on_model_family_changed()
         if self.dataset_folder_var.get().strip():
             self._schedule_dataset_inspection()
+
+    def _on_preset_changed(self, *_args):
+        from .presets import apply_training_preset
+        preset_name = self.preset_profile_var.get()
+        if preset_name and preset_name != "(Custom / Manual)":
+            apply_training_preset(self, preset_name)
 
     def _schedule_dataset_inspection(self):
         folder = self.dataset_folder_var.get().strip()
