@@ -229,3 +229,8 @@ training_metadata*.json
 *.bin
 *.onnx
 .env
+*.kate-swp
+.*.kate-swp
+*-bk.*
+.embedforge_state.json
+

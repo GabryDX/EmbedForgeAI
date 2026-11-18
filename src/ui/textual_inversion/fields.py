@@ -1,5 +1,17 @@
+from .presets import PRESET_NAMES
+
+
 def get_sections(ui):
     paths_fields = [
+        {
+            "label": "Training Preset:",
+            "var": ui.preset_profile_var,
+            "width": 32,
+            "browse": None,
+            "help": "Load optimized settings for common training goals",
+            "type": "combo",
+            "values": PRESET_NAMES,
+        },
         {
             "label": "Model Family:",
             "var": ui.model_family_var,
