@@ -1,3 +1,5 @@
+import os
+import threading
 import tkinter as tk
 from tkinter import ttk
 
@@ -8,56 +10,170 @@ def open_child_window(import_path, class_name):
     win = tk.Toplevel()
     cls(win)
 
+
 def open_data_preparation_window():
-    open_child_window('src.ui.ui_data_preparation', 'TextualInversionDataPreparationUI')
+    open_child_window("src.ui.ui_data_preparation", "TextualInversionDataPreparationUI")
+
 
 def open_train_textual_inversion_window():
-    open_child_window('src.ui.textual_inversion', 'TextualInversionTrainingUI')
+    open_child_window("src.ui.textual_inversion", "TextualInversionTrainingUI")
+
 
 class TextualInversionUI:
     def __init__(self, root):
         self.root = root
-        self.root.title("Stable Diffusion Textual Inversion Manager")
+        self.root.title("EmbedForgeAI — Textual Inversion Studio")
+        self.root.geometry("600x520")
+        self.root.minsize(540, 480)
+        self.root.resizable(True, True)
+
         self.setup_ui()
-        self.root.update_idletasks()  # Ensure widgets are drawn
-        self.root.geometry("")  # Resize to fit content
         self.center_window()
+        self._load_hardware_badge_async()
 
     def center_window(self):
         self.root.update_idletasks()
-        width = self.root.winfo_width()
-        height = self.root.winfo_height()
-        x = (self.root.winfo_screenwidth() // 2) - (width // 2)
-        y = (self.root.winfo_screenheight() // 2) - (height // 2)
+        width = 600
+        height = 520
+        x = max(0, (self.root.winfo_screenwidth() // 2) - (width // 2))
+        y = max(0, (self.root.winfo_screenheight() // 2) - (height // 2))
         self.root.geometry(f"{width}x{height}+{x}+{y}")
 
     def setup_ui(self):
-        self.main_frame = ttk.Frame(self.root, padding="10")
-        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+        self.main_frame = ttk.Frame(self.root, padding="15")
+        self.main_frame.pack(fill=tk.BOTH, expand=True)
+
+        # Header Title & Subtitle
+        header_frame = ttk.Frame(self.main_frame)
+        header_frame.pack(fill=tk.X, pady=(0, 12))
 
         ttk.Label(
-            self.main_frame,
-            text="Textual Inversion Embedding Manager",
-            font=("Arial", 14, "bold")
-        ).grid(row=0, column=0, columnspan=2, pady=10)
+            header_frame,
+            text="EmbedForgeAI",
+            font=("TkDefaultFont", 16, "bold"),
+        ).pack(anchor=tk.W)
 
-        # Step 1: Data Preparation
-        step1_frame = ttk.LabelFrame(self.main_frame, text="Step 1: Data Preparation", padding="10")
-        step1_frame.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=10)
-        ttk.Button(
-            step1_frame,
-            text="Open Data Preparation UI",
-            command=open_data_preparation_window
-        ).pack(padx=10, pady=5)
+        ttk.Label(
+            header_frame,
+            text="Modular Dataset Preparation & Textual Inversion Studio (SD 1.5 & SDXL)",
+            font=("TkDefaultFont", 9),
+            foreground="gray",
+        ).pack(anchor=tk.W, pady=(2, 0))
 
-        # Step 2: Train Textual Inversion
-        step2_frame = ttk.LabelFrame(self.main_frame, text="Step 2: Train Textual Inversion", padding="10")
-        step2_frame.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=10)
+        ttk.Separator(self.main_frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(0, 12))
+
+        # Card 1: Data Preparation
+        card1 = ttk.LabelFrame(self.main_frame, text=" 🖼️ Module 1: Dataset Preparation ", padding="12")
+        card1.pack(fill=tk.X, pady=6)
+        card1.columnconfigure(0, weight=1)
+
+        desc1 = (
+            "Standalone preprocessing pipeline: square padding, YOLO/Haar body & face detection, "
+            "standardized resolution normalization (512-1024px), and automated BLIP captioning."
+        )
+        ttk.Label(card1, text=desc1, wraplength=520, justify=tk.LEFT).grid(
+            row=0, column=0, sticky=tk.W, pady=(0, 8)
+        )
+
+        btn1_frame = ttk.Frame(card1)
+        btn1_frame.grid(row=1, column=0, sticky=tk.W)
         ttk.Button(
-            step2_frame,
-            text="Open Training UI",
-            command=open_train_textual_inversion_window
-        ).pack(padx=10, pady=5)
+            btn1_frame,
+            text="Launch Data Preparation UI",
+            command=open_data_preparation_window,
+        ).pack(side=tk.LEFT)
+
+        # Card 2: Training Studio
+        card2 = ttk.LabelFrame(self.main_frame, text=" 🧠 Module 2: Textual Inversion Trainer ", padding="12")
+        card2.pack(fill=tk.X, pady=6)
+        card2.columnconfigure(0, weight=1)
+
+        desc2 = (
+            "Standalone embedding trainer for Stable Diffusion 1.5 & SDXL 1.0. "
+            "Features 1-click profiles, gradient masking, mixed precision, and live loss charts."
+        )
+        ttk.Label(card2, text=desc2, wraplength=520, justify=tk.LEFT).grid(
+            row=0, column=0, sticky=tk.W, pady=(0, 8)
+        )
+
+        btn2_frame = ttk.Frame(card2)
+        btn2_frame.grid(row=1, column=0, sticky=tk.W)
+        ttk.Button(
+            btn2_frame,
+            text="Launch Training Studio UI",
+            command=open_train_textual_inversion_window,
+        ).pack(side=tk.LEFT)
+
+        # Quick Utilities Row
+        tools_frame = ttk.Frame(self.main_frame)
+        tools_frame.pack(fill=tk.X, pady=(10, 0))
+
+        ttk.Button(
+            tools_frame,
+            text="⚡ System & GPU Diagnostics",
+            command=self.show_system_diagnostics,
+        ).pack(side=tk.LEFT, padx=(0, 8))
+
+        ttk.Button(
+            tools_frame,
+            text="📖 Help & Documentation",
+            command=self.show_docs,
+        ).pack(side=tk.LEFT)
+
+        # Hardware & Version Status Footer
+        footer_frame = ttk.Frame(self.main_frame)
+        footer_frame.pack(fill=tk.X, side=tk.BOTTOM, pady=(12, 0))
+
+        ttk.Separator(footer_frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=(0, 6))
+
+        self.hardware_status_lbl = ttk.Label(
+            footer_frame,
+            text="Checking hardware acceleration...",
+            font=("TkDefaultFont", 8),
+            foreground="gray",
+        )
+        self.hardware_status_lbl.pack(side=tk.LEFT)
+
+        ttk.Label(
+            footer_frame,
+            text="v0.1.0",
+            font=("TkDefaultFont", 8),
+            foreground="gray",
+        ).pack(side=tk.RIGHT)
+
+    def show_system_diagnostics(self):
+        from src.ui.ui_diagnostics import show_system_diagnostics_dialog
+        show_system_diagnostics_dialog(self.root, target_path=".")
+
+    def show_docs(self):
+        from src.logic.system_info import open_folder_in_file_manager
+        docs_dir = os.path.join(os.path.dirname(__file__), "..", "..", "docs")
+        open_folder_in_file_manager(docs_dir)
+
+    def _load_hardware_badge_async(self):
+        def worker():
+            from src.logic.system_info import get_system_diagnostics
+            diag = get_system_diagnostics(".")
+
+            def update_ui():
+                if not self.root.winfo_exists():
+                    return
+                if diag.get("cuda_available"):
+                    gpu = diag.get("gpu_name", "NVIDIA GPU")
+                    vram = diag.get("gpu_vram_total_gb", 0)
+                    self.hardware_status_lbl.config(
+                        text=f"🟢 CUDA Ready: {gpu} ({vram:.1f} GB VRAM)",
+                        foreground="#006622",
+                    )
+                else:
+                    self.hardware_status_lbl.config(
+                        text="⚠️ CPU Mode (No CUDA acceleration detected)",
+                        foreground="#885500",
+                    )
+
+            self.root.after(0, update_ui)
+
+        threading.Thread(target=worker, daemon=True).start()
 
 
 def main():
