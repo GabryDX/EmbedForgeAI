@@ -1,0 +1,17 @@
+--extra-index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+torchaudio==2.11.0+cu126
+opencv-python
+numpy
+ultralytics
+dlib
+transformers
+pillow
+diffusers
+accelerate
+tqdm
+safetensors
+matplotlib
+bitsandbytes
+xformers==0.0.36

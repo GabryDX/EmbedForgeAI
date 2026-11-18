@@ -58,16 +58,27 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 ```
 
 ### 3. Install Dependencies
-For CUDA-enabled systems (recommended):
+
+Choose the dependency profile matching your hardware:
+
+**Option A: Modern NVIDIA GPUs (RTX 20xx / 30xx / 40xx series)**:
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
-# Optional editable package install:
 pip install -e .
 ```
-For basic or CPU environments:
+
+**Option B: Legacy NVIDIA Pascal GPUs (GTX 1080 Ti / 1080 / 1070 / 1060 series)**:
+```bash
+pip install --upgrade pip
+pip install -r requirements-pascal.txt
+pip install -e .
+```
+
+**Option C: Basic / CPU or Non-CUDA Environments**:
 ```bash
 pip install -r requirements-simple.txt
+pip install -e .
 ```
 
 ### 4. Configure Environment

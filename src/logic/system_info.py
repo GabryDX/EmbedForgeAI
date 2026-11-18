@@ -55,7 +55,22 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
         if torch.cuda.is_available():
             diagnostics["cuda_available"] = True
             diagnostics["gpu_count"] = torch.cuda.device_count()
-            diagnostics["gpu_name"] = torch.cuda.get_device_name(0)
+            gpu_name = torch.cuda.get_device_name(0)
+            diagnostics["gpu_name"] = gpu_name
+            try:
+                cap = torch.cuda.get_device_capability(0)
+                diagnostics["gpu_capability"] = f"{cap[0]}.{cap[1]}"
+                if cap[0] == 6:
+                    diagnostics["gpu_arch"] = "Pascal"
+                elif cap[0] == 7:
+                    diagnostics["gpu_arch"] = "Turing/Volta"
+                elif cap[0] == 8:
+                    diagnostics["gpu_arch"] = "Ampere/Ada"
+                elif cap[0] >= 9:
+                    diagnostics["gpu_arch"] = "Hopper/Blackwell"
+            except Exception:
+                pass
+
             props = torch.cuda.get_device_properties(0)
             tot_mem = round(props.total_memory / (1024**3), 2)
             diagnostics["gpu_vram_total_gb"] = tot_mem
@@ -90,7 +105,15 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
     # Hardware recommendation
     if diagnostics["cuda_available"]:
         vram = diagnostics["gpu_vram_total_gb"]
-        if vram >= 12.0:
+        gpu_name = diagnostics.get("gpu_name", "")
+        is_pascal = diagnostics.get("gpu_arch") == "Pascal" or "1080" in gpu_name or "1070" in gpu_name or "1060" in gpu_name
+
+        if is_pascal:
+            diagnostics["recommendation"] = (
+                f"NVIDIA Pascal GPU detected ({gpu_name}). Excellent for SD 1.5 training (11 GB VRAM). "
+                "Use FP16 with attention slicing enabled. (Note: BF16 is not supported on Pascal architecture)."
+            )
+        elif vram >= 12.0:
             diagnostics["recommendation"] = "Ready for SD 1.5 and SDXL 1.0 training (Adequate VRAM)."
         elif vram >= 6.0:
             diagnostics["recommendation"] = (
