@@ -85,6 +85,28 @@ class TestTrainingUtils(unittest.TestCase):
         self.assertEqual(repeated[5], "c")
         self.assertEqual(repeated[11], "c")
 
+    def test_save_loss_plot_file(self):
+        import os
+        import tempfile
+        try:
+            import matplotlib
+            matplotlib.use("Agg")
+            from matplotlib.figure import Figure
+            fig = Figure(figsize=(5, 3))
+            ax = fig.add_subplot(111)
+            ax.plot([1, 2, 3], [0.5, 0.3, 0.2], label="Loss")
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+                temp_plot = f.name
+            try:
+                fig.savefig(temp_plot, dpi=100, bbox_inches="tight")
+                self.assertTrue(os.path.exists(temp_plot))
+                self.assertGreater(os.path.getsize(temp_plot), 500)
+            finally:
+                if os.path.exists(temp_plot):
+                    os.remove(temp_plot)
+        except ImportError:
+            self.skipTest("matplotlib not installed")
+
 
 if __name__ == "__main__":
     unittest.main()

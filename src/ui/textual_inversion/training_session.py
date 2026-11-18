@@ -161,8 +161,39 @@ def run_all(ui):
     log_text.tag_config("warning", foreground="orange")
     log_text.tag_config("error", foreground="red")
 
-    clear_btn = ttk.Button(main_vframe, text="Clear Log", command=lambda: log_text.delete("1.0", tk.END))
-    clear_btn.pack(pady=5)
+    btn_frame = ttk.Frame(main_vframe)
+    btn_frame.pack(fill=tk.X, padx=5, pady=5)
+
+    def save_loss_plot():
+        from tkinter import filedialog
+        default_name = "training_loss.png"
+        out_dir = getattr(args, "output_dir", ".")
+        init_file = os.path.join(out_dir, default_name) if os.path.isdir(out_dir) else default_name
+        dest = filedialog.asksaveasfilename(
+            title="Save Loss Curve",
+            initialfile=os.path.basename(init_file),
+            initialdir=os.path.dirname(init_file) if os.path.isdir(out_dir) else ".",
+            defaultextension=".png",
+            filetypes=[("PNG Image", "*.png"), ("All Files", "*.*")],
+        )
+        if dest:
+            try:
+                fig.savefig(dest, dpi=150, bbox_inches="tight")
+                messagebox.showinfo("Saved", f"Loss plot saved to:\n{dest}")
+            except Exception as e:
+                messagebox.showerror("Error", f"Failed to save plot:\n{e}")
+
+    def open_output_folder():
+        from src.logic.system_info import open_folder_in_file_manager
+        out_dir = getattr(args, "output_dir", ".")
+        if not os.path.exists(out_dir):
+            messagebox.showinfo("Information", "Output folder does not exist yet.")
+            return
+        open_folder_in_file_manager(out_dir)
+
+    ttk.Button(btn_frame, text="📊 Save Loss Plot", command=save_loss_plot).pack(side=tk.LEFT, padx=4)
+    ttk.Button(btn_frame, text="📁 Open Output Folder", command=open_output_folder).pack(side=tk.LEFT, padx=4)
+    ttk.Button(btn_frame, text="Clear Log", command=lambda: log_text.delete("1.0", tk.END)).pack(side=tk.LEFT, padx=4)
 
     image_frame = ttk.Frame(log_window)
     image_frame.pack(fill=tk.BOTH, padx=10, pady=5)
@@ -243,6 +274,16 @@ def run_all(ui):
     def on_complete():
         def update():
             status_var.set("Training Complete.")
+            out_dir = getattr(args, "output_dir", ".")
+            if os.path.isdir(out_dir):
+                auto_plot_path = os.path.join(out_dir, "loss_curve.png")
+                try:
+                    fig.savefig(auto_plot_path, dpi=150, bbox_inches="tight")
+                    log_text.insert(tk.END, f"\n✓ Auto-saved loss curve to: {auto_plot_path}\n", "info")
+                except Exception:
+                    pass
+            log_text.insert(tk.END, f"\n🎉 Training complete! Check outputs in: {out_dir}\n", "info")
+            log_text.see(tk.END)
             reset_runner_state()
 
         safe_after(update)
