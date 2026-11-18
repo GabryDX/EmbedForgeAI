@@ -26,21 +26,27 @@ class TestSystemInfo(unittest.TestCase):
         diag = {
             "os": "Linux 6.0",
             "python": "3.10.0",
+            "cpu_count": 8,
             "torch_version": "2.1.0",
             "cuda_available": True,
+            "cuda_version": "12.1",
             "gpu_name": "NVIDIA GeForce RTX 4090",
             "gpu_vram_total_gb": 24.0,
             "gpu_vram_free_gb": 20.5,
+            "gpu_vram_percent": 14.6,
             "disk_free_gb": 150.0,
             "disk_total_gb": 500.0,
+            "disk_percent": 70.0,
+            "recommendation": "Ready for SD 1.5 and SDXL 1.0 training (Adequate VRAM).",
         }
         report = format_diagnostics_report(diag)
-        self.assertIn("=== System & Environment Diagnostics ===", report)
+        self.assertIn("EmbedForgeAI System Diagnostics", report)
         self.assertIn("Linux 6.0", report)
         self.assertIn("3.10.0", report)
         self.assertIn("RTX 4090", report)
-        self.assertIn("20.5 GB free", report)
-        self.assertIn("150.0 GB free", report)
+        self.assertIn("20.50 GB free", report)
+        self.assertIn("150.00 GB free", report)
+        self.assertIn("Ready for SD 1.5", report)
 
     def test_open_folder_in_file_manager_invalid_path(self):
         self.assertFalse(open_folder_in_file_manager(""))

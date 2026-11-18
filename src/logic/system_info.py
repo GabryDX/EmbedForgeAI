@@ -13,38 +13,97 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
     diagnostics: Dict[str, Any] = {
         "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
         "python": platform.python_version(),
+        "cpu_count": os.cpu_count() or 1,
         "torch_version": "Not installed",
         "cuda_available": False,
+        "cuda_version": "N/A",
+        "gpu_count": 0,
         "gpu_name": "None",
         "gpu_vram_total_gb": 0.0,
         "gpu_vram_free_gb": 0.0,
+        "gpu_vram_used_gb": 0.0,
+        "gpu_vram_percent": 0.0,
+        "diffusers_version": "Not installed",
+        "xformers_available": False,
+        "target_path": os.path.abspath(target_path if os.path.exists(target_path) else "."),
         "disk_free_gb": 0.0,
         "disk_total_gb": 0.0,
+        "disk_used_gb": 0.0,
+        "disk_percent": 0.0,
+        "recommendation": "",
     }
+
+    try:
+        import diffusers
+        diagnostics["diffusers_version"] = getattr(diffusers, "__version__", "Available")
+    except Exception:
+        pass
+
+    try:
+        import importlib
+        importlib.import_module("xformers")
+        diagnostics["xformers_available"] = True
+    except Exception:
+        pass
 
     try:
         import torch
         diagnostics["torch_version"] = torch.__version__
+        if hasattr(torch, "version") and hasattr(torch.version, "cuda") and torch.version.cuda:
+            diagnostics["cuda_version"] = torch.version.cuda
+
         if torch.cuda.is_available():
             diagnostics["cuda_available"] = True
+            diagnostics["gpu_count"] = torch.cuda.device_count()
             diagnostics["gpu_name"] = torch.cuda.get_device_name(0)
             props = torch.cuda.get_device_properties(0)
-            diagnostics["gpu_vram_total_gb"] = round(props.total_memory / (1024**3), 2)
+            tot_mem = round(props.total_memory / (1024**3), 2)
+            diagnostics["gpu_vram_total_gb"] = tot_mem
             try:
                 free_mem, _ = torch.cuda.mem_get_info()
-                diagnostics["gpu_vram_free_gb"] = round(free_mem / (1024**3), 2)
+                free_gb = round(free_mem / (1024**3), 2)
+                diagnostics["gpu_vram_free_gb"] = free_gb
             except Exception:
-                diagnostics["gpu_vram_free_gb"] = diagnostics["gpu_vram_total_gb"]
+                diagnostics["gpu_vram_free_gb"] = tot_mem
+
+            used_gb = round(max(0.0, diagnostics["gpu_vram_total_gb"] - diagnostics["gpu_vram_free_gb"]), 2)
+            diagnostics["gpu_vram_used_gb"] = used_gb
+            if tot_mem > 0:
+                diagnostics["gpu_vram_percent"] = round((used_gb / tot_mem) * 100, 1)
     except Exception:
         pass
 
     try:
         check_path = target_path if os.path.exists(target_path) else "."
         usage = shutil.disk_usage(check_path)
-        diagnostics["disk_free_gb"] = round(usage.free / (1024**3), 2)
-        diagnostics["disk_total_gb"] = round(usage.total / (1024**3), 2)
+        tot_disk = round(usage.total / (1024**3), 2)
+        free_disk = round(usage.free / (1024**3), 2)
+        used_disk = round(max(0.0, tot_disk - free_disk), 2)
+        diagnostics["disk_free_gb"] = free_disk
+        diagnostics["disk_total_gb"] = tot_disk
+        diagnostics["disk_used_gb"] = used_disk
+        if tot_disk > 0:
+            diagnostics["disk_percent"] = round((used_disk / tot_disk) * 100, 1)
     except Exception:
         pass
+
+    # Hardware recommendation
+    if diagnostics["cuda_available"]:
+        vram = diagnostics["gpu_vram_total_gb"]
+        if vram >= 12.0:
+            diagnostics["recommendation"] = "Ready for SD 1.5 and SDXL 1.0 training (Adequate VRAM)."
+        elif vram >= 6.0:
+            diagnostics["recommendation"] = (
+                "Ready for SD 1.5 training. For SDXL, enable gradient checkpointing, xFormers, and mixed precision."
+            )
+        else:
+            diagnostics["recommendation"] = (
+                "Low VRAM detected (<6 GB). Training may require low batch size, attention slicing, and VAE slicing."
+            )
+    else:
+        diagnostics["recommendation"] = (
+            "CUDA not available. PyTorch will run in CPU mode (very slow). NVIDIA GPU with CUDA recommended."
+        )
 
     return diagnostics
 
@@ -54,24 +113,40 @@ def format_diagnostics_report(diagnostics: Dict[str, Any]) -> str:
     Format system diagnostics into a clean human-readable summary.
     """
     lines = [
-        "=== System & Environment Diagnostics ===",
-        f"Operating System : {diagnostics.get('os', 'Unknown')}",
-        f"Python Version   : {diagnostics.get('python', 'Unknown')}",
-        f"PyTorch Version  : {diagnostics.get('torch_version', 'Unknown')}",
-        f"CUDA Available   : {'Yes' if diagnostics.get('cuda_available') else 'No'}",
-        f"GPU Device       : {diagnostics.get('gpu_name', 'None')}",
+        "===========================================",
+        "     EmbedForgeAI System Diagnostics       ",
+        "===========================================",
+        f"Operating System   : {diagnostics.get('os', 'Unknown')}",
+        f"Python Version     : {diagnostics.get('python', 'Unknown')}",
+        f"CPU Logical Cores  : {diagnostics.get('cpu_count', 'Unknown')}",
+        "-------------------------------------------",
+        f"PyTorch Version    : {diagnostics.get('torch_version', 'Unknown')}",
+        f"Diffusers Version  : {diagnostics.get('diffusers_version', 'Unknown')}",
+        f"CUDA Available     : {'Yes' if diagnostics.get('cuda_available') else 'No'}",
+        f"CUDA Runtime Build : {diagnostics.get('cuda_version', 'N/A')}",
+        f"xFormers Installed : {'Yes' if diagnostics.get('xformers_available') else 'No'}",
+        "-------------------------------------------",
+        f"GPU Device Count   : {diagnostics.get('gpu_count', 0)}",
+        f"Primary GPU        : {diagnostics.get('gpu_name', 'None')}",
     ]
 
     if diagnostics.get("cuda_available"):
         lines.append(
-            f"GPU VRAM         : {diagnostics.get('gpu_vram_free_gb', 0)} GB free / "
-            f"{diagnostics.get('gpu_vram_total_gb', 0)} GB total"
+            f"GPU VRAM           : {diagnostics.get('gpu_vram_free_gb', 0):.2f} GB free / "
+            f"{diagnostics.get('gpu_vram_total_gb', 0):.2f} GB total "
+            f"({diagnostics.get('gpu_vram_percent', 0)}% used)"
         )
 
-    lines.append(
-        f"Disk Space       : {diagnostics.get('disk_free_gb', 0)} GB free / "
-        f"{diagnostics.get('disk_total_gb', 0)} GB total"
-    )
+    lines.extend([
+        "-------------------------------------------",
+        f"Storage Target     : {diagnostics.get('target_path', '.')}",
+        f"Disk Space         : {diagnostics.get('disk_free_gb', 0):.2f} GB free / "
+        f"{diagnostics.get('disk_total_gb', 0):.2f} GB total "
+        f"({diagnostics.get('disk_percent', 0)}% used)",
+        "-------------------------------------------",
+        f"Assessment         : {diagnostics.get('recommendation', 'N/A')}",
+        "===========================================",
+    ])
 
     return "\n".join(lines)
 

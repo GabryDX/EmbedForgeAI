@@ -484,11 +484,9 @@ class TextualInversionDataPreparationUI:
         open_folder_in_file_manager(folder)
 
     def show_system_diagnostics(self):
-        from src.logic.system_info import get_system_diagnostics, format_diagnostics_report
+        from src.ui.ui_diagnostics import show_system_diagnostics_dialog
         folder = self.output_folder_var.get().strip() or "."
-        diag = get_system_diagnostics(folder)
-        report = format_diagnostics_report(diag)
-        messagebox.showinfo("System Diagnostics", report)
+        show_system_diagnostics_dialog(self.root, target_path=folder)
 
     def show_help_window(self):
         import os
