@@ -75,6 +75,24 @@ TRAINING_PRESETS: Dict[str, Dict[str, Any]] = {
         "enable_vae_tiling": True,
         "enable_xformers": True,
     },
+    "🎯 Pascal / GTX 1080 Ti (SD 1.5)": {
+        "model_family": "sd15",
+        "pretrained_model": "runwayml/stable-diffusion-v1-5",
+        "resolution": 512,
+        "learning_rate": 5e-4,
+        "train_batch_size": 1,
+        "gradient_accumulation_steps": 2,
+        "max_train_steps": 2000,
+        "lr_scheduler": "cosine_with_restarts",
+        "lr_warmup_steps": 100,
+        "repeats": 100,
+        "caption_prefix": "a photo of",
+        "mixed_precision": "fp16",
+        "enable_attention_slicing": True,
+        "enable_vae_slicing": True,
+        "enable_vae_tiling": False,
+        "enable_xformers": False,
+    },
 }
 
 PRESET_NAMES = ["(Custom / Manual)"] + list(TRAINING_PRESETS.keys())

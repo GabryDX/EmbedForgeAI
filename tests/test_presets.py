@@ -49,6 +49,17 @@ class TestTrainingPresets(unittest.TestCase):
         self.assertIn("🎨 Art Style / Aesthetic (SD 1.5)", TRAINING_PRESETS)
         self.assertIn("🚀 Character / Concept (SDXL 1024px)", TRAINING_PRESETS)
         self.assertIn("⚡ Low VRAM Budget (6-8 GB GPU)", TRAINING_PRESETS)
+        self.assertIn("🎯 Pascal / GTX 1080 Ti (SD 1.5)", TRAINING_PRESETS)
+
+    def test_apply_pascal_preset(self):
+        ui = MockUI()
+        success = apply_training_preset(ui, "🎯 Pascal / GTX 1080 Ti (SD 1.5)")
+        self.assertTrue(success)
+        self.assertEqual(ui.model_family_var.get(), "sd15")
+        self.assertEqual(ui.resolution_var.get(), 512)
+        self.assertTrue(ui.enable_attention_slicing_var.get())
+        self.assertTrue(ui.enable_vae_slicing_var.get())
+        self.assertFalse(ui.enable_xformers_var.get())
 
     def test_apply_sdxl_preset(self):
         ui = MockUI()
