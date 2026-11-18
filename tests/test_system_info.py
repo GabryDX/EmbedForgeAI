@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 from src.logic.system_info import (
     format_diagnostics_report,
+    free_vram_cache,
     get_system_diagnostics,
     load_dotenv_if_present,
     open_folder_in_file_manager,
@@ -96,6 +97,13 @@ class TestSystemInfo(unittest.TestCase):
             if os.path.exists(temp_path):
                 os.remove(temp_path)
             os.environ.pop("TEST_PREEXISTING", None)
+
+    def test_free_vram_cache(self):
+        result = free_vram_cache()
+        self.assertIsInstance(result, dict)
+        self.assertIn("cuda_available", result)
+        self.assertIn("freed_gb", result)
+        self.assertIn("message", result)
 
 
 if __name__ == "__main__":

@@ -33,8 +33,8 @@ class TextualInversionUI:
 
     def center_window(self):
         self.root.update_idletasks()
-        width = 600
-        height = 520
+        width = 650
+        height = 650
         x = max(0, (self.root.winfo_screenwidth() // 2) - (width // 2))
         y = max(0, (self.root.winfo_screenheight() // 2) - (height // 2))
         self.root.geometry(f"{width}x{height}+{x}+{y}")

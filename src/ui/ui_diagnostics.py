@@ -167,6 +167,23 @@ class SystemDiagnosticsDialog(tk.Toplevel):
         self.vram_bar = ttk.Progressbar(self.card_gpu, orient=tk.HORIZONTAL, mode="determinate")
         self.vram_bar.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E), padx=4, pady=(4, 2))
 
+        gpu_action_frame = ttk.Frame(self.card_gpu)
+        gpu_action_frame.grid(row=3, column=0, columnspan=2, sticky=tk.W, padx=4, pady=(4, 0))
+
+        self.btn_free_vram = ttk.Button(
+            gpu_action_frame,
+            text="🧹 Free Up VRAM Cache",
+            command=self.free_vram,
+        )
+        self.btn_free_vram.pack(side=tk.LEFT, padx=(0, 8))
+
+        self.lbl_vram_feedback = ttk.Label(
+            gpu_action_frame,
+            text="",
+            font=("TkDefaultFont", 9),
+        )
+        self.lbl_vram_feedback.pack(side=tk.LEFT)
+
         # 4. Storage Card
         self.card_disk = ttk.LabelFrame(self.results_frame, text=" Target Drive Storage ", padding="10")
         self.card_disk.pack(fill=tk.X, pady=4)
@@ -272,6 +289,7 @@ class SystemDiagnosticsDialog(tk.Toplevel):
         # GPU
         self.lbl_gpu_name.config(text=str(diag.get("gpu_name", "None")))
         if diag.get("cuda_available"):
+            self.btn_free_vram.config(state="normal")
             tot_vram = diag.get("gpu_vram_total_gb", 0.0)
             free_vram = diag.get("gpu_vram_free_gb", 0.0)
             used_vram = diag.get("gpu_vram_used_gb", 0.0)
@@ -282,6 +300,7 @@ class SystemDiagnosticsDialog(tk.Toplevel):
             )
             self.vram_bar["value"] = pct_vram
         else:
+            self.btn_free_vram.config(state="disabled")
             self.lbl_vram_text.config(text="No NVIDIA GPU with CUDA active.")
             self.vram_bar["value"] = 0
 
@@ -307,6 +326,28 @@ class SystemDiagnosticsDialog(tk.Toplevel):
         else:
             color = "#cc0000"
         self.lbl_rec.config(text=f"💡 Assessment: {rec}", foreground=color)
+
+    def free_vram(self):
+        self.btn_free_vram.config(state="disabled")
+        self.lbl_vram_feedback.config(text="Emptying VRAM cache...", foreground="#b35900")
+
+        def worker():
+            from src.logic.system_info import free_vram_cache, get_system_diagnostics
+            res = free_vram_cache()
+            diag = get_system_diagnostics(self.target_path)
+
+            def update_ui():
+                if not self.winfo_exists():
+                    return
+                self._render_results(diag)
+                msg = res.get("message", "VRAM cache emptied.")
+                color = "#006622" if res.get("freed_gb", 0) > 0 else "#555555"
+                self.lbl_vram_feedback.config(text=f"✓ {msg}", foreground=color)
+                self.after(4000, lambda: self.lbl_vram_feedback.config(text="") if self.winfo_exists() else None)
+
+            self.after(0, update_ui)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def copy_report(self):
         if not self._diagnostics_data:
