@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -50,8 +51,12 @@ class TextualInversionDataPreparationUI:
         setup_frame.grid(row=1, column=0, columnspan=2, sticky=(tk.W, tk.E), pady=5)
         setup_frame.columnconfigure(0, weight=1)
 
-        self.dataset_folder_var = tk.StringVar()
-        self.output_folder_var = tk.StringVar()
+        from src.logic.session_state import get_last_value
+        initial_dataset = get_last_value("prep_dataset_folder", "")
+        initial_output = get_last_value("prep_output_folder", "")
+
+        self.dataset_folder_var = tk.StringVar(value=initial_dataset if os.path.exists(initial_dataset) else "")
+        self.output_folder_var = tk.StringVar(value=initial_output if os.path.exists(initial_output) else "")
 
         self.dataset_folder_entry = ttk.Entry(setup_frame, textvariable=self.dataset_folder_var, width=60)
         self.dataset_folder_entry.grid(row=0, column=0, sticky=(tk.W, tk.E), padx=(0, 10), pady=3)
@@ -525,9 +530,14 @@ class TextualInversionDataPreparationUI:
             self.dataset_folder = folder
             self.dataset_folder_var.set(folder)
 
+            from src.logic.session_state import set_last_value
+            set_last_value("prep_dataset_folder", folder)
+
             # If output is empty, auto-suggest a default
             if not self.output_folder_var.get().strip():
-                self.output_folder_var.set(self._build_default_output_path(folder))
+                default_out = self._build_default_output_path(folder)
+                self.output_folder_var.set(default_out)
+                set_last_value("prep_output_folder", default_out)
 
     def select_output_folder(self):
         folder_selected = filedialog.askdirectory(title="Select Output Folder")
@@ -535,6 +545,8 @@ class TextualInversionDataPreparationUI:
             folder = str(Path(folder_selected))
             self.output_folder = folder
             self.output_folder_var.set(folder)
+            from src.logic.session_state import set_last_value
+            set_last_value("prep_output_folder", folder)
 
     def _schedule_dataset_inspection(self):
         folder = self.dataset_folder_var.get().strip()

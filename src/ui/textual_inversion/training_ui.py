@@ -37,12 +37,18 @@ class TextualInversionTrainingUI:
         self.root.protocol("WM_DELETE_WINDOW", self.on_main_window_close)
 
     def _init_vars(self):
+        from src.logic.session_state import get_last_value
+        saved_dataset = get_last_value("train_dataset_folder", DEFAULTS["dataset_folder"])
+        saved_output = get_last_value("train_output_dir", DEFAULTS["output_dir"])
+        saved_token = get_last_value("train_placeholder_token", DEFAULTS["placeholder_token"])
+        saved_model = get_last_value("train_model_family", DEFAULTS["model_family"])
+
         self.preset_profile_var = tk.StringVar(value="(Custom / Manual)")
-        self.dataset_folder_var = tk.StringVar(value=DEFAULTS["dataset_folder"])
-        self.output_dir_var = tk.StringVar(value=DEFAULTS["output_dir"])
-        self.model_family_var = tk.StringVar(value=DEFAULTS["model_family"])
+        self.dataset_folder_var = tk.StringVar(value=saved_dataset if os.path.exists(saved_dataset) else "")
+        self.output_dir_var = tk.StringVar(value=saved_output)
+        self.model_family_var = tk.StringVar(value=saved_model)
         self.pretrained_model_var = tk.StringVar(value=DEFAULTS["pretrained_model"])
-        self.placeholder_token_var = tk.StringVar(value=DEFAULTS["placeholder_token"])
+        self.placeholder_token_var = tk.StringVar(value=saved_token)
         self.initializer_token_var = tk.StringVar(value=DEFAULTS["initializer_token"])
 
         self.learning_rate_var = tk.DoubleVar(value=DEFAULTS["learning_rate"])
@@ -511,6 +517,8 @@ class TextualInversionTrainingUI:
         folder_selected = filedialog.askdirectory(title="Select Output Directory")
         if folder_selected:
             self.output_dir_var.set(folder_selected)
+            from src.logic.session_state import set_last_value
+            set_last_value("train_output_dir", folder_selected)
 
     def select_pretrained_model_dir(self):
         folder_selected = filedialog.askdirectory(title="Select Local Pretrained Model Folder")
@@ -521,6 +529,8 @@ class TextualInversionTrainingUI:
         folder_selected = filedialog.askdirectory(title="Select Dataset Folder")
         if folder_selected:
             self.dataset_folder_var.set(folder_selected)
+            from src.logic.session_state import set_last_value
+            set_last_value("train_dataset_folder", folder_selected)
         lr.schedule_lr_preview_update(self)
 
     def open_output_dir(self):
