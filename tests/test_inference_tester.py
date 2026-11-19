@@ -56,6 +56,20 @@ class TestInferenceRunner(unittest.TestCase):
         self.assertEqual(result.size, (1024, 1024))
         mock_from_pretrained.assert_called_once()
 
+    def test_resolve_model_path_or_cache(self):
+        from src.logic.inference_runner import resolve_model_path_or_cache
+
+        # Test local runwayml model snapshot resolution
+        resolved, cache_dir = resolve_model_path_or_cache("runwayml/stable-diffusion-v1-5")
+        self.assertIn("models/step5", resolved)
+        self.assertIn("models--runwayml--stable-diffusion-v1-5", resolved)
+        self.assertIsNone(cache_dir)
+
+        # Test non-existent model uses cache_dir models/step5
+        resolved_new, cache_dir_new = resolve_model_path_or_cache("some-org/brand-new-model")
+        self.assertEqual(resolved_new, "some-org/brand-new-model")
+        self.assertIn("models/step5", cache_dir_new)
+
 
 if __name__ == "__main__":
     unittest.main()
