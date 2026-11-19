@@ -58,4 +58,5 @@ DEFAULTS = {
     "enable_vae_slicing": False,
     "enable_vae_tiling": False,
     "enable_xformers": False,
+    "cache_latents": True,
 }

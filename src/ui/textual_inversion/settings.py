@@ -68,6 +68,7 @@ def build_args(ui):
         enable_vae_slicing=ui.enable_vae_slicing_var.get(),
         enable_vae_tiling=ui.enable_vae_tiling_var.get(),
         enable_xformers=ui.enable_xformers_var.get(),
+        cache_latents=getattr(ui, "cache_latents_var", None).get() if hasattr(ui, "cache_latents_var") else True,
     )
 
 
