@@ -10,7 +10,10 @@ from PIL import Image
 logger = logging.getLogger(__name__)
 
 
-def resolve_model_path_or_cache(model_id_or_path: str) -> tuple[str, Optional[str]]:
+def resolve_model_path_or_cache(
+    model_id_or_path: str,
+    step5_dir: Optional[Path] = None,
+) -> tuple[str, Optional[str]]:
     """
     Resolve model path to local models/step5 snapshot if already downloaded,
     or configure cache_dir to models/step5 so models are consistently reused and stored locally.
@@ -18,8 +21,15 @@ def resolve_model_path_or_cache(model_id_or_path: str) -> tuple[str, Optional[st
     if Path(model_id_or_path).is_dir():
         return model_id_or_path, None
 
-    project_root = Path(__file__).resolve().parents[2]
-    step5_dir = project_root / "models" / "step5"
+    if step5_dir is None:
+        project_root = Path(__file__).resolve().parents[2]
+        step5_dir = project_root / "models" / "step5"
+
+    try:
+        step5_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
     if step5_dir.exists():
         repo_slug = "models--" + model_id_or_path.replace("/", "--")
         repo_cache = step5_dir / repo_slug
