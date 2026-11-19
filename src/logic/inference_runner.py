@@ -10,6 +10,28 @@ from PIL import Image
 logger = logging.getLogger(__name__)
 
 
+def resolve_model_path_or_cache(model_id_or_path: str) -> tuple[str, Optional[str]]:
+    """
+    Resolve model path to local models/step5 snapshot if already downloaded,
+    or configure cache_dir to models/step5 so models are consistently reused and stored locally.
+    """
+    if Path(model_id_or_path).is_dir():
+        return model_id_or_path, None
+
+    project_root = Path(__file__).resolve().parents[2]
+    step5_dir = project_root / "models" / "step5"
+    if step5_dir.exists():
+        repo_slug = "models--" + model_id_or_path.replace("/", "--")
+        repo_cache = step5_dir / repo_slug
+        if repo_cache.exists():
+            candidates = list(repo_cache.glob("**/model_index.json"))
+            if candidates:
+                return str(candidates[0].parent), None
+        return model_id_or_path, str(step5_dir)
+
+    return model_id_or_path, None
+
+
 def run_test_inference(
     model_id_or_path: str,
     prompt: str,
@@ -25,7 +47,7 @@ def run_test_inference(
 ) -> Image.Image:
     """
     Run a lightweight standalone inference generation with an optional learned embedding.
-    Frees GPU VRAM upon completion.
+    Automatically reuses local models cached in models/step5 and frees GPU VRAM upon completion.
     """
     import torch
 
@@ -37,25 +59,31 @@ def run_test_inference(
     device = "cuda" if torch.cuda.is_available() else "cpu"
     dtype = torch.float16 if device == "cuda" else torch.float32
 
+    resolved_path, cache_dir = resolve_model_path_or_cache(model_id_or_path)
+    if resolved_path != model_id_or_path:
+        emit(f"Found local cached model: {Path(resolved_path).name}")
+
     emit(f"Initializing pipeline on {device.upper()} ({dtype})...")
 
     pipe = None
+    kwargs: dict = {"torch_dtype": dtype, "use_safetensors": True}
+    if cache_dir:
+        kwargs["cache_dir"] = cache_dir
+
     try:
         if model_family.lower() == "sdxl":
             from diffusers import StableDiffusionXLPipeline
 
             pipe = StableDiffusionXLPipeline.from_pretrained(
-                model_id_or_path,
-                torch_dtype=dtype,
-                use_safetensors=True,
+                resolved_path,
+                **kwargs,
             )
         else:
             from diffusers import StableDiffusionPipeline
 
             pipe = StableDiffusionPipeline.from_pretrained(
-                model_id_or_path,
-                torch_dtype=dtype,
-                use_safetensors=True,
+                resolved_path,
+                **kwargs,
             )
 
         if hasattr(pipe, "enable_attention_slicing"):
