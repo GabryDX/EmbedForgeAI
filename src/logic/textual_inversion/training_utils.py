@@ -213,11 +213,14 @@ class CaptionedImageDataset(Dataset):
         caption_prefix="a photo of",
         tokenizer_2=None,
         return_dual_token_ids=False,
+        cache_in_memory=True,
     ):
         self.samples = []
         self.tokenizer = tokenizer
         self.tokenizer_2 = tokenizer_2
         self.return_dual_token_ids = bool(return_dual_token_ids and tokenizer_2 is not None)
+        self.cache_in_memory = cache_in_memory
+        self._cache = {}
 
         self.placeholder_token = placeholder_token
         self.size = size
@@ -318,18 +321,11 @@ class CaptionedImageDataset(Dataset):
 
     def __getitem__(self, idx):
         """
-        Retrieves the sample at the specified index.
-
-        Args:
-            idx (int): Index of the sample.
-
-        Returns:
-            dict: A dictionary containing:
-                - "pixel_values": The image tensor.
-                - "input_ids": Tokenized caption tensor.
-                - "caption": The processed caption string.
-                - "image_path": Path to the image.
+        Retrieves the sample at the specified index, using in-memory cache when enabled.
         """
+        if self.cache_in_memory and idx in self._cache:
+            return self._cache[idx]
+
         img_path, caption = self.samples[idx]
         image = self._load_image(img_path)
 
@@ -337,22 +333,26 @@ class CaptionedImageDataset(Dataset):
             input_ids_1 = self._tokenize(self.tokenizer, caption)
             input_ids_2 = self._tokenize(self.tokenizer_2, caption)
 
-            return {
+            item = {
                 "pixel_values": image,
                 "input_ids_1": input_ids_1,
                 "input_ids_2": input_ids_2,
                 "caption": caption,
                 "image_path": img_path,
             }
+        else:
+            input_ids = self._tokenize(self.tokenizer, caption)
+            item = {
+                "pixel_values": image,
+                "input_ids": input_ids,
+                "caption": caption,
+                "image_path": img_path,
+            }
 
-        input_ids = self._tokenize(self.tokenizer, caption)
+        if self.cache_in_memory:
+            self._cache[idx] = item
 
-        return {
-            "pixel_values": image,
-            "input_ids": input_ids,
-            "caption": caption,
-            "image_path": img_path,
-        }
+        return item
 
 
 class RepeatedDataset(Dataset):
