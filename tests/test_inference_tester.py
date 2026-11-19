@@ -57,18 +57,31 @@ class TestInferenceRunner(unittest.TestCase):
         mock_from_pretrained.assert_called_once()
 
     def test_resolve_model_path_or_cache(self):
+        import tempfile
+        from pathlib import Path
         from src.logic.inference_runner import resolve_model_path_or_cache
 
-        # Test local runwayml model snapshot resolution
-        resolved, cache_dir = resolve_model_path_or_cache("runwayml/stable-diffusion-v1-5")
-        self.assertIn("models/step5", resolved)
-        self.assertIn("models--runwayml--stable-diffusion-v1-5", resolved)
-        self.assertIsNone(cache_dir)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_step5 = Path(tmpdir) / "step5"
 
-        # Test non-existent model uses cache_dir models/step5
-        resolved_new, cache_dir_new = resolve_model_path_or_cache("some-org/brand-new-model")
-        self.assertEqual(resolved_new, "some-org/brand-new-model")
-        self.assertIn("models/step5", cache_dir_new)
+            # 1. Model not yet downloaded -> returns model_id and cache_dir pointing to step5
+            resolved_new, cache_dir_new = resolve_model_path_or_cache("org/new-model", step5_dir=temp_step5)
+            self.assertEqual(resolved_new, "org/new-model")
+            self.assertEqual(cache_dir_new, str(temp_step5))
+
+            # 2. Model with existing snapshot on disk -> returns direct snapshot path and no cache_dir
+            fake_snapshot = temp_step5 / "models--test--model" / "snapshots" / "abc123hash"
+            fake_snapshot.mkdir(parents=True)
+            (fake_snapshot / "model_index.json").write_text("{}", encoding="utf-8")
+
+            resolved, cache_dir = resolve_model_path_or_cache("test/model", step5_dir=temp_step5)
+            self.assertEqual(resolved, str(fake_snapshot))
+            self.assertIsNone(cache_dir)
+
+            # 3. Direct directory path -> returns itself directly
+            direct_resolved, direct_cache = resolve_model_path_or_cache(str(fake_snapshot))
+            self.assertEqual(direct_resolved, str(fake_snapshot))
+            self.assertIsNone(direct_cache)
 
 
 if __name__ == "__main__":
