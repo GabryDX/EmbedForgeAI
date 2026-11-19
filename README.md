@@ -123,6 +123,15 @@ You can also run the full end-to-end automated pipeline via script:
 ./run_manual.sh -f /path/to/raw_images -e my_concept -p "<my_token>" -i "photo"
 ```
 
+CLI options:
+- `-f <folder_path>`: Input image directory (required).
+- `-r <req_file>`: Specify requirements file (default: auto-detected, chooses `requirements-pascal.txt` on GTX 10-series/Pascal GPUs, or `requirements.txt`).
+- `-s`: Skip pip dependency installation.
+- `-e <name>`: Embedding output name (default: `myembedding`).
+- `-p <token>`: Placeholder token (default: `<custom_token>`).
+- `-i <token>`: Initializer token (default: `photo`).
+- `-m <family>`: Target model family: `sd15` or `sdxl` (default: `sd15`).
+
 Or execute individual pipeline steps directly:
 ```bash
 # Step 1: Square padding
