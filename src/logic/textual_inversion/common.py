@@ -115,13 +115,25 @@ class BaseTextualInversionTrainer:
             self.lr_config["end"],
         )
 
-        self.optimizer = torch.optim.AdamW(
-            self.trainable_params,
-            lr=args.learning_rate,
-            betas=(args.adam_beta1, args.adam_beta2),
-            weight_decay=args.weight_decay,
-            eps=args.adam_epsilon,
-        )
+        optimizer_kwargs = {
+            "lr": args.learning_rate,
+            "betas": (args.adam_beta1, args.adam_beta2),
+            "weight_decay": args.weight_decay,
+            "eps": args.adam_epsilon,
+        }
+        if self.device.type == "cuda":
+            import inspect
+            if "fused" in inspect.signature(torch.optim.AdamW).parameters:
+                try:
+                    self.optimizer = torch.optim.AdamW(self.trainable_params, fused=True, **optimizer_kwargs)
+                    logging.info("Enabled fused AdamW optimizer on CUDA.")
+                except Exception as ex:
+                    logging.warning(f"Could not initialize fused AdamW (fallback to standard): {ex}")
+                    self.optimizer = torch.optim.AdamW(self.trainable_params, **optimizer_kwargs)
+            else:
+                self.optimizer = torch.optim.AdamW(self.trainable_params, **optimizer_kwargs)
+        else:
+            self.optimizer = torch.optim.AdamW(self.trainable_params, **optimizer_kwargs)
 
         lr_lambda = get_lr_lambda(
             scheduler_name=args.lr_scheduler,
