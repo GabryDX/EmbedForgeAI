@@ -222,6 +222,17 @@ class DataPreparationPipeline:
 
                     if current_items:
                         save_images_to_folder(current_items, str(out_p))
+                        # Automatically preserve and migrate existing .txt captions to match the new image filenames
+                        src_txt_path = in_p / f"{Path(fname).stem}.txt"
+                        if src_txt_path.exists() and src_txt_path.is_file():
+                            try:
+                                caption_content = src_txt_path.read_text(encoding="utf-8")
+                                for out_fname, _ in current_items:
+                                    dst_txt_path = out_p / f"{Path(out_fname).stem}.txt"
+                                    if not dst_txt_path.exists():
+                                        dst_txt_path.write_text(caption_content, encoding="utf-8")
+                            except Exception as ex:
+                                print(f"Warning: could not migrate caption for {fname}: {ex}")
 
                 call_cb("on_progress", current_phase, total_phases, "Finished image processing")
 

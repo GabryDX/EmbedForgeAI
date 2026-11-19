@@ -370,9 +370,8 @@ def generate_captions(
                 clear_memory()
                 continue
             raise
-        finally:
-            clear_memory()
 
+    clear_memory()
     print("Automatic captions generated for each image.")
 
 

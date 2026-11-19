@@ -97,8 +97,8 @@ def main(path: str) -> None:
         root, ext = os.path.splitext(fname)
         out_path = os.path.join(parent, f"{root}_squared{ext}")
         try:
-            img = Image.open(path)
-            ImagePadder.process_image_file(img, out_path)
+            with Image.open(path) as img:
+                ImagePadder.process_image_file(img, out_path)
         except Exception as e:
             print(f"Skipping {path}: {e}")
     elif os.path.isdir(path):
