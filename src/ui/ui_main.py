@@ -122,6 +122,12 @@ class TextualInversionUI:
 
         ttk.Button(
             tools_frame,
+            text="🎨 Test Embedding",
+            command=self.show_inference_tester,
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        ttk.Button(
+            tools_frame,
             text="📖 Documentation",
             command=self.show_docs,
         ).pack(side=tk.LEFT)
@@ -154,6 +160,10 @@ class TextualInversionUI:
     def show_embedding_inspector(self):
         from src.ui.ui_embedding_inspector import show_embedding_inspector_dialog
         show_embedding_inspector_dialog(self.root)
+
+    def show_inference_tester(self):
+        from src.ui.ui_inference_tester import EmbeddingInferenceTesterWindow
+        EmbeddingInferenceTesterWindow(self.root)
 
     def show_docs(self):
         from src.logic.system_info import open_folder_in_file_manager
