@@ -166,43 +166,27 @@ class SDXLTextualInversionTrainer(BaseTextualInversionTrainer):
         return [self.embedding_layer_1.weight, self.embedding_layer_2.weight]
 
     def zero_non_placeholder_grads(self):
-        if self.embedding_layer_1.weight.grad is not None:
-            mask_1 = torch.ones(
-                self.embedding_layer_1.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer_1.weight.grad.device,
-            )
-            mask_1[self.token_id_1] = False
-            self.embedding_layer_1.weight.grad[mask_1] = 0.0
+        grad_1 = self.embedding_layer_1.weight.grad
+        if grad_1 is not None:
+            token_grad_1 = grad_1[self.token_id_1].detach().clone()
+            grad_1.zero_()
+            grad_1[self.token_id_1] = token_grad_1
 
-        if self.embedding_layer_2.weight.grad is not None:
-            mask_2 = torch.ones(
-                self.embedding_layer_2.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer_2.weight.grad.device,
-            )
-            mask_2[self.token_id_2] = False
-            self.embedding_layer_2.weight.grad[mask_2] = 0.0
+        grad_2 = self.embedding_layer_2.weight.grad
+        if grad_2 is not None:
+            token_grad_2 = grad_2[self.token_id_2].detach().clone()
+            grad_2.zero_()
+            grad_2[self.token_id_2] = token_grad_2
 
     def restore_non_placeholder_embeddings(self):
         with torch.no_grad():
-            orig_1 = self.original_embeddings_1.to(self.embedding_layer_1.weight.device)
-            mask_1 = torch.ones(
-                self.embedding_layer_1.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer_1.weight.device,
-            )
-            mask_1[self.token_id_1] = False
-            self.embedding_layer_1.weight[mask_1] = orig_1[mask_1]
+            token_w1 = self.embedding_layer_1.weight[self.token_id_1].detach().clone()
+            self.embedding_layer_1.weight.copy_(self.original_embeddings_1.to(self.embedding_layer_1.weight.device))
+            self.embedding_layer_1.weight[self.token_id_1] = token_w1
 
-            orig_2 = self.original_embeddings_2.to(self.embedding_layer_2.weight.device)
-            mask_2 = torch.ones(
-                self.embedding_layer_2.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer_2.weight.device,
-            )
-            mask_2[self.token_id_2] = False
-            self.embedding_layer_2.weight[mask_2] = orig_2[mask_2]
+            token_w2 = self.embedding_layer_2.weight[self.token_id_2].detach().clone()
+            self.embedding_layer_2.weight.copy_(self.original_embeddings_2.to(self.embedding_layer_2.weight.device))
+            self.embedding_layer_2.weight[self.token_id_2] = token_w2
 
     def _get_sdxl_text_conditioning(self, input_ids_1, input_ids_2):
         out_1 = self.text_encoder_1(input_ids_1, output_hidden_states=True)
