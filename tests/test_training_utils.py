@@ -1,3 +1,4 @@
+import os
 import unittest
 
 try:
@@ -12,12 +13,14 @@ try:
         resolve_lr_values,
         get_lr_lambda,
         RepeatedDataset,
+        CaptionedImageDataset,
     )
     DEPS_AVAILABLE = True
 except (ImportError, ModuleNotFoundError):
     resolve_lr_values = None
     get_lr_lambda = None
     RepeatedDataset = None
+    CaptionedImageDataset = None
     DEPS_AVAILABLE = False
 
 
@@ -133,6 +136,48 @@ class TestTrainingUtils(unittest.TestCase):
                 self.assertTrue((weights.grad[i] == 2.5).all())
             else:
                 self.assertTrue((weights.grad[i] == 0.0).all())
+
+    def test_captioned_image_dataset_cache(self):
+        if not TORCH_AVAILABLE or CaptionedImageDataset is None:
+            self.skipTest("torch or CaptionedImageDataset not available")
+        import tempfile
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Create a sample image and caption
+            img_path = os.path.join(tmpdir, "sample.jpg")
+            txt_path = os.path.join(tmpdir, "sample.txt")
+            Image.new("RGB", (64, 64), color="green").save(img_path)
+            with open(txt_path, "w", encoding="utf-8") as f:
+                f.write("a green square")
+
+            # Mock tokenizer
+            class MockTokenizer:
+                model_max_length = 77
+                def __call__(self, text, **kwargs):
+                    import types
+                    res = types.SimpleNamespace()
+                    res.input_ids = [torch.tensor([1, 2, 3])]
+                    return res
+
+            ds = CaptionedImageDataset(
+                folder=tmpdir,
+                tokenizer=MockTokenizer(),
+                placeholder_token="<test_token>",
+                size=64,
+                cache_in_memory=True,
+            )
+            self.assertEqual(len(ds), 1)
+            self.assertEqual(len(ds._cache), 0)
+
+            # First retrieval populates cache
+            item1 = ds[0]
+            self.assertEqual(len(ds._cache), 1)
+            self.assertIn("pixel_values", item1)
+
+            # Second retrieval returns cached object directly
+            item2 = ds[0]
+            self.assertIs(item1, item2)
 
 
 if __name__ == "__main__":
