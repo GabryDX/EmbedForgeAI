@@ -25,6 +25,7 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
         "gpu_vram_percent": 0.0,
         "diffusers_version": "Not installed",
         "xformers_available": False,
+        "sdpa_available": False,
         "target_path": os.path.abspath(target_path if os.path.exists(target_path) else "."),
         "disk_free_gb": 0.0,
         "disk_total_gb": 0.0,
@@ -49,6 +50,7 @@ def get_system_diagnostics(target_path: str = ".") -> Dict[str, Any]:
     try:
         import torch
         diagnostics["torch_version"] = torch.__version__
+        diagnostics["sdpa_available"] = hasattr(torch.nn.functional, "scaled_dot_product_attention")
         if hasattr(torch, "version") and hasattr(torch.version, "cuda") and torch.version.cuda:
             diagnostics["cuda_version"] = torch.version.cuda
 
@@ -207,6 +209,7 @@ def format_diagnostics_report(diagnostics: Dict[str, Any]) -> str:
         f"CUDA Available     : {'Yes' if diagnostics.get('cuda_available') else 'No'}",
         f"CUDA Runtime Build : {diagnostics.get('cuda_version', 'N/A')}",
         f"xFormers Installed : {'Yes' if diagnostics.get('xformers_available') else 'No'}",
+        f"PyTorch SDPA Native : {'Yes (FlashAttention)' if diagnostics.get('sdpa_available') else 'No'}",
         "-------------------------------------------",
         f"GPU Device Count   : {diagnostics.get('gpu_count', 0)}",
         f"Primary GPU        : {diagnostics.get('gpu_name', 'None')}",
