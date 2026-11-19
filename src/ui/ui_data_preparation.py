@@ -479,6 +479,13 @@ class TextualInversionDataPreparationUI:
         self.open_output_button = ttk.Button(button_frame, text="Open Output Folder", command=self.open_output_folder)
         self.open_output_button.pack(side=tk.LEFT, padx=5)
 
+        self.caption_editor_button = ttk.Button(
+            button_frame,
+            text="📝 Review & Edit Captions",
+            command=self.open_caption_editor,
+        )
+        self.caption_editor_button.pack(side=tk.LEFT, padx=5)
+
         self.train_bridge_button = ttk.Button(
             button_frame,
             text="🚀 Open in Training Studio",
@@ -496,6 +503,14 @@ class TextualInversionDataPreparationUI:
             return
         from src.logic.system_info import open_folder_in_file_manager
         open_folder_in_file_manager(folder)
+
+    def open_caption_editor(self):
+        folder = self.output_folder_var.get().strip() or self.input_folder_var.get().strip()
+        if not folder or not Path(folder).exists():
+            messagebox.showinfo("Dataset Folder", "Please select a valid image folder or generate output first.")
+            return
+        from .ui_caption_editor import DatasetCaptionEditorWindow
+        DatasetCaptionEditorWindow(self.root, folder)
 
     def open_in_training_studio(self):
         folder = self.output_folder_var.get().strip()
