@@ -56,11 +56,8 @@ def inspect_embedding_file(file_path: str) -> Dict[str, Any]:
                     tensors[k] = f.get_tensor(k)
 
         elif result["format"] == ".pt":
-            # Load with weights_only=True to prevent unsafe pickle deserialization
-            try:
-                data = torch.load(str(path), map_location="cpu", weights_only=True)
-            except Exception:
-                data = torch.load(str(path), map_location="cpu", weights_only=False)
+            # Strictly load with weights_only=True to prevent unsafe pickle deserialization (Bandit B614)
+            data = torch.load(str(path), map_location="cpu", weights_only=True)
 
             if isinstance(data, torch.Tensor):
                 tensors["emb_params"] = data
