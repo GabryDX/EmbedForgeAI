@@ -235,11 +235,12 @@ class SDXLTextualInversionTrainer(BaseTextualInversionTrainer):
 
     def save_embedding(self, global_step=None):
         token_name = self._safe_token_name()
-        filename = (
-            f"learned_embeds_{token_name}.pt"
-            if global_step is None
-            else f"learned_embeds_{token_name}_step_{global_step}.pt"
-        )
+        if global_step is None:
+            filename = f"learned_embeds_{token_name}.pt"
+        elif str(global_step) == "best":
+            filename = f"learned_embeds_{token_name}_best.pt"
+        else:
+            filename = f"learned_embeds_{token_name}_step_{global_step}.pt"
         save_path = os.path.join(self.embeddings_dir, filename)
 
         clip_l = self.embedding_layer_1.weight[self.token_id_1].detach().cpu()
@@ -257,11 +258,12 @@ class SDXLTextualInversionTrainer(BaseTextualInversionTrainer):
         # Also export as .safetensors (compatible with ComfyUI, Automatic1111/Forge, InvokeAI)
         try:
             import safetensors.torch
-            st_filename = (
-                f"learned_embeds_{token_name}.safetensors"
-                if global_step is None
-                else f"learned_embeds_{token_name}_step_{global_step}.safetensors"
-            )
+            if global_step is None:
+                st_filename = f"learned_embeds_{token_name}.safetensors"
+            elif str(global_step) == "best":
+                st_filename = f"learned_embeds_{token_name}_best.safetensors"
+            else:
+                st_filename = f"learned_embeds_{token_name}_step_{global_step}.safetensors"
             st_path = os.path.join(self.embeddings_dir, st_filename)
             tensors_dict = {
                 "clip_l": clip_l.contiguous(),
@@ -346,6 +348,11 @@ def build_arg_parser():
 
     parser.add_argument("--logging_steps", type=int, default=10)
     parser.add_argument("--save_steps", type=int, default=200)
+    parser.add_argument(
+        "--save_best_on_improve",
+        action="store_true",
+        help="Automatically save best checkpoint whenever smoothed loss improves",
+    )
     parser.add_argument("--preview_steps", type=int, default=100)
 
     parser.add_argument("--preview_prompt", type=str, default=None)
