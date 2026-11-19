@@ -479,6 +479,13 @@ class TextualInversionDataPreparationUI:
         self.open_output_button = ttk.Button(button_frame, text="Open Output Folder", command=self.open_output_folder)
         self.open_output_button.pack(side=tk.LEFT, padx=5)
 
+        self.train_bridge_button = ttk.Button(
+            button_frame,
+            text="🚀 Open in Training Studio",
+            command=self.open_in_training_studio,
+        )
+        self.train_bridge_button.pack(side=tk.LEFT, padx=5)
+
         self.diag_button = ttk.Button(button_frame, text="System Diagnostics", command=self.show_system_diagnostics)
         self.diag_button.pack(side=tk.LEFT, padx=5)
 
@@ -492,6 +499,14 @@ class TextualInversionDataPreparationUI:
             return
         from src.logic.system_info import open_folder_in_file_manager
         open_folder_in_file_manager(folder)
+
+    def open_in_training_studio(self):
+        folder = self.output_folder_var.get().strip()
+        if folder and Path(folder).exists():
+            from src.logic.session_state import set_last_value
+            set_last_value("train_dataset_folder", str(Path(folder).resolve()))
+        from src.ui.ui_main import open_train_textual_inversion_window
+        open_train_textual_inversion_window()
 
     def show_system_diagnostics(self):
         from src.ui.ui_diagnostics import show_system_diagnostics_dialog
@@ -711,7 +726,11 @@ class TextualInversionDataPreparationUI:
         for s in steps_to_run:
             self._set_step_status(s + 1, "✓ Completed", "green")
         self.status_label.config(text="Data preparation completed successfully!", foreground="green")
-        messagebox.showinfo("Success", "Processing completed successfully!")
+        if messagebox.askyesno(
+            "Success",
+            "Data preparation completed successfully!\n\nWould you like to open Training Studio with this dataset now?",
+        ):
+            self.open_in_training_studio()
 
     def _on_pipeline_error(self, err: str):
         self.status_label.config(text=f"Error: {err}", foreground="red")

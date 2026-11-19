@@ -147,6 +147,12 @@ class SystemDiagnosticsDialog(tk.Toplevel):
         self.lbl_xformers = ttk.Label(self.card_ai, text="--")
         self.lbl_xformers.grid(row=1, column=3, sticky=tk.W, padx=4, pady=2)
 
+        ttk.Label(self.card_ai, text="PyTorch SDPA:", font=("TkDefaultFont", 9, "bold")).grid(
+            row=2, column=0, sticky=tk.W, padx=4, pady=2
+        )
+        self.lbl_sdpa = ttk.Label(self.card_ai, text="--")
+        self.lbl_sdpa.grid(row=2, column=1, sticky=tk.W, padx=4, pady=2)
+
         # 3. GPU Hardware & VRAM Card
         self.card_gpu = ttk.LabelFrame(self.results_frame, text=" GPU Hardware & VRAM Headroom ", padding="10")
         self.card_gpu.pack(fill=tk.X, pady=4)
@@ -285,6 +291,11 @@ class SystemDiagnosticsDialog(tk.Toplevel):
             self.lbl_xformers.config(text="✓ Available", foreground="green")
         else:
             self.lbl_xformers.config(text="✕ Not installed", foreground="gray")
+
+        if diag.get("sdpa_available"):
+            self.lbl_sdpa.config(text="✓ Available (Native)", foreground="green")
+        else:
+            self.lbl_sdpa.config(text="✕ Not available", foreground="gray")
 
         # GPU
         self.lbl_gpu_name.config(text=str(diag.get("gpu_name", "None")))

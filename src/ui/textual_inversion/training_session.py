@@ -222,6 +222,10 @@ def run_all(ui):
             pass
 
 
+    import time
+    start_time = [None]
+    last_plot_time = [0.0]
+
     def reset_runner_state():
         ui.start_button.config(state=tk.NORMAL)
         ui._current_runner = None
@@ -230,9 +234,32 @@ def run_all(ui):
         safe_after(status_var.set, msg)
 
     def on_progress(step, max_steps):
+        if start_time[0] is None and step > 0:
+            start_time[0] = time.time()
+
         def update():
             percent = (step / max_steps) * 100 if max_steps else 0
-            progress_label.config(text=f"Progress: Step {step}/{max_steps} ({percent:.1f}%)")
+            speed_str = ""
+            eta_str = ""
+            if start_time[0] is not None and step > 2:
+                elapsed = time.time() - start_time[0]
+                if elapsed > 0.5:
+                    speed = step / elapsed
+                    if speed >= 1.0:
+                        speed_str = f" | {speed:.1f} it/s"
+                    else:
+                        speed_str = f" | {1.0 / speed:.1f} s/it"
+
+                    remaining_steps = max(0, max_steps - step)
+                    remaining_sec = int(remaining_steps / speed)
+                    hrs, rem = divmod(remaining_sec, 3600)
+                    mins, secs = divmod(rem, 60)
+                    if hrs > 0:
+                        eta_str = f" | ETA: {hrs:02d}:{mins:02d}:{secs:02d}"
+                    else:
+                        eta_str = f" | ETA: {mins:02d}:{secs:02d}"
+
+            progress_label.config(text=f"Progress: Step {step}/{max_steps} ({percent:.1f}%){speed_str}{eta_str}")
             progress_bar.configure(maximum=max_steps)
             progress_var.set(step)
 
@@ -247,15 +274,21 @@ def run_all(ui):
         safe_after(write)
 
     def on_loss(step, loss):
-        def update():
-            loss_steps.append(step)
-            loss_values.append(loss)
-            loss_line.set_data(loss_steps, loss_values)
-            ax.relim()
-            ax.autoscale_view()
-            canvas.draw_idle()
+        loss_steps.append(step)
+        loss_values.append(loss)
 
-        safe_after(update)
+        now = time.time()
+        # Throttle plot redraws to at most 4Hz (every 250ms) to eliminate GUI lag during rapid training
+        if (now - last_plot_time[0] >= 0.25) or (step == 1):
+            last_plot_time[0] = now
+
+            def update():
+                loss_line.set_data(loss_steps, loss_values)
+                ax.relim()
+                ax.autoscale_view()
+                canvas.draw_idle()
+
+            safe_after(update)
 
     def on_raw_loss(step, loss):
         # Optional callback; currently not plotted to avoid noisy graph

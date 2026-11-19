@@ -19,6 +19,7 @@ class TestSystemInfo(unittest.TestCase):
         self.assertIn("python", diag)
         self.assertIn("torch_version", diag)
         self.assertIn("cuda_available", diag)
+        self.assertIn("sdpa_available", diag)
         self.assertIn("disk_free_gb", diag)
         self.assertIn("disk_total_gb", diag)
         self.assertGreater(diag["disk_total_gb"], 0)
