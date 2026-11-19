@@ -134,14 +134,11 @@ flowchart LR
 Standard PyTorch optimizers update all momentum buffers for any parameter tensor with active gradients. To preserve base vocabulary integrity, EmbedForgeAI zeroes gradients for all tokens except the placeholder token:
 ```python
 def zero_non_placeholder_grads(self):
-    if self.embedding_layer.weight.grad is not None:
-        mask = torch.ones(
-            self.embedding_layer.weight.shape[0],
-            dtype=torch.bool,
-            device=self.embedding_layer.weight.grad.device,
-        )
-        mask[self.token_id] = False
-        self.embedding_layer.weight.grad[mask] = 0.0
+    grad = self.embedding_layer.weight.grad
+    if grad is not None:
+        token_grad = grad[self.token_id].detach().clone()
+        grad.zero_()
+        grad[self.token_id] = token_grad
 ```
 After the optimizer step, `restore_non_placeholder_embeddings()` also enforces that unmodified vocabulary weights match their original cloned snapshot.
 

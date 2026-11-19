@@ -1,6 +1,13 @@
 import unittest
 
 try:
+    import torch
+    TORCH_AVAILABLE = True
+except ImportError:
+    torch = None
+    TORCH_AVAILABLE = False
+
+try:
     from src.logic.textual_inversion.training_utils import (
         resolve_lr_values,
         get_lr_lambda,
@@ -106,6 +113,26 @@ class TestTrainingUtils(unittest.TestCase):
                     os.remove(temp_plot)
         except ImportError:
             self.skipTest("matplotlib not installed")
+
+    def test_non_placeholder_gradient_zeroing_logic(self):
+        if not TORCH_AVAILABLE:
+            self.skipTest("torch not installed")
+        # Verify that only the placeholder token retains gradient
+        weights = torch.randn(10, 4)
+        weights.grad = torch.ones(10, 4) * 2.5
+        token_id = 3
+
+        # Simulate optimized zeroing
+        token_grad = weights.grad[token_id].detach().clone()
+        weights.grad.zero_()
+        weights.grad[token_id] = token_grad
+
+        # Check all non-placeholder rows are 0.0
+        for i in range(10):
+            if i == token_id:
+                self.assertTrue((weights.grad[i] == 2.5).all())
+            else:
+                self.assertTrue((weights.grad[i] == 0.0).all())
 
 
 if __name__ == "__main__":

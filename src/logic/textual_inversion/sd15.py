@@ -176,25 +176,17 @@ class SD15TextualInversionTrainer(BaseTextualInversionTrainer):
         return [self.embedding_layer.weight]
 
     def zero_non_placeholder_grads(self):
-        if self.embedding_layer.weight.grad is not None:
-            mask = torch.ones(
-                self.embedding_layer.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer.weight.grad.device,
-            )
-            mask[self.token_id] = False
-            self.embedding_layer.weight.grad[mask] = 0.0
+        grad = self.embedding_layer.weight.grad
+        if grad is not None:
+            token_grad = grad[self.token_id].detach().clone()
+            grad.zero_()
+            grad[self.token_id] = token_grad
 
     def restore_non_placeholder_embeddings(self):
         with torch.no_grad():
-            orig = self.original_embeddings.to(self.embedding_layer.weight.device)
-            mask = torch.ones(
-                self.embedding_layer.weight.shape[0],
-                dtype=torch.bool,
-                device=self.embedding_layer.weight.device,
-            )
-            mask[self.token_id] = False
-            self.embedding_layer.weight[mask] = orig[mask]
+            token_weight = self.embedding_layer.weight[self.token_id].detach().clone()
+            self.embedding_layer.weight.copy_(self.original_embeddings.to(self.embedding_layer.weight.device))
+            self.embedding_layer.weight[self.token_id] = token_weight
 
     def forward_model(self, batch, noisy_latents, timesteps):
         input_ids = batch["input_ids"].to(self.device, non_blocking=True)
