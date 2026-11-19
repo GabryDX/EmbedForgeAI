@@ -117,3 +117,39 @@ def apply_training_preset(ui: Any, preset_name: str) -> bool:
         ui.on_model_family_changed()
 
     return True
+
+
+def get_recommended_preset() -> str:
+    """
+    Detect the local hardware and return the recommended training preset name.
+    Automatically prioritizes Pascal (GTX 1080 Ti) or low-VRAM profiles when relevant.
+    """
+    try:
+        from src.logic.system_info import get_system_diagnostics
+
+        diag = get_system_diagnostics(".")
+        if not diag.get("cuda_available"):
+            return "(Custom / Manual)"
+
+        vram = diag.get("gpu_vram_total_gb", 0.0)
+        gpu_name = diag.get("gpu_name", "").lower()
+        gpu_arch = diag.get("gpu_arch", "")
+
+        is_pascal = (
+            gpu_arch == "Pascal"
+            or "1080" in gpu_name
+            or "1070" in gpu_name
+            or "1060" in gpu_name
+            or "titan x" in gpu_name
+        )
+
+        if is_pascal:
+            return "🎯 Pascal / GTX 1080 Ti (SD 1.5)"
+        elif 0 < vram < 10.0:
+            return "⚡ Low VRAM Budget (6-8 GB GPU)"
+        elif vram >= 15.5:
+            return "👤 Face / Portrait (SD 1.5)"
+    except Exception:
+        pass
+
+    return "(Custom / Manual)"
