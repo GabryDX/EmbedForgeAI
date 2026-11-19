@@ -78,6 +78,10 @@ class SDXLTextualInversionTrainer(BaseTextualInversionTrainer):
         self.text_encoder_1.eval()
         self.text_encoder_2.eval()
 
+        # Enable gradient checkpointing on UNet to dramatically reduce activation memory during backprop
+        if hasattr(self.unet, "enable_gradient_checkpointing"):
+            self.unet.enable_gradient_checkpointing()
+
     def setup_embeddings(self):
         for tok, enc in [
             (self.tokenizer_1, self.text_encoder_1),

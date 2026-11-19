@@ -163,9 +163,10 @@ class BaseTextualInversionTrainer:
 
     def _setup_precision(self):
         if self.device.type == "cuda":
-            # Enable hardware kernel benchmarking for fixed training resolutions (512px / 1024px)
+            # Disable cuDNN benchmarking to prevent huge workspace allocation spikes (up to 6+ GB)
+            # that cause CUDACachingAllocator OOM warnings and memory thrashing on 8-11 GB GPUs
             if hasattr(torch.backends, "cudnn"):
-                torch.backends.cudnn.benchmark = True
+                torch.backends.cudnn.benchmark = False
                 torch.backends.cudnn.allow_tf32 = True
             # Enable TensorFloat-32 for faster matrix multiplications on Ampere+ architectures
             if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "matmul"):
