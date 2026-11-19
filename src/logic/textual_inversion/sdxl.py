@@ -358,6 +358,8 @@ def build_arg_parser():
     parser.add_argument("--enable_vae_slicing", action="store_true")
     parser.add_argument("--enable_vae_tiling", action="store_true")
     parser.add_argument("--enable_xformers", action="store_true")
+    parser.add_argument("--cache_latents", action="store_true", default=True, help="Pre-cache VAE latents for maximum speed")
+    parser.add_argument("--no_cache_latents", dest="cache_latents", action="store_false", help="Disable VAE latent pre-caching")
 
     return parser
 
