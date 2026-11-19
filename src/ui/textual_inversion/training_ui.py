@@ -38,12 +38,15 @@ class TextualInversionTrainingUI:
 
     def _init_vars(self):
         from src.logic.session_state import get_last_value
+        from .presets import get_recommended_preset
+
         saved_dataset = get_last_value("train_dataset_folder", DEFAULTS["dataset_folder"])
         saved_output = get_last_value("train_output_dir", DEFAULTS["output_dir"])
         saved_token = get_last_value("train_placeholder_token", DEFAULTS["placeholder_token"])
         saved_model = get_last_value("train_model_family", DEFAULTS["model_family"])
 
-        self.preset_profile_var = tk.StringVar(value="(Custom / Manual)")
+        self.recommended_preset = get_recommended_preset()
+        self.preset_profile_var = tk.StringVar(value=self.recommended_preset)
         self.dataset_folder_var = tk.StringVar(value=saved_dataset if os.path.exists(saved_dataset) else "")
         self.output_dir_var = tk.StringVar(value=saved_output)
         self.model_family_var = tk.StringVar(value=saved_model)
@@ -455,6 +458,10 @@ class TextualInversionTrainingUI:
 
         lr.update_lr_scheduler_visibility(self)
         self.on_model_family_changed()
+        if getattr(self, "recommended_preset", None) and self.recommended_preset != "(Custom / Manual)":
+            from .presets import apply_training_preset
+
+            apply_training_preset(self, self.recommended_preset)
         if self.dataset_folder_var.get().strip():
             self._schedule_dataset_inspection()
 

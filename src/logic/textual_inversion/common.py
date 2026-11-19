@@ -163,14 +163,34 @@ class BaseTextualInversionTrainer:
 
     def _setup_precision(self):
         if self.device.type == "cuda":
-            # Disable cuDNN benchmarking to prevent huge workspace allocation spikes (up to 6+ GB)
-            # that cause CUDACachingAllocator OOM warnings and memory thrashing on 8-11 GB GPUs
+            # Dynamically adapt CUDA backend behavior based on detected VRAM headroom
+            has_high_vram = False
+            is_ampere_or_newer = False
+            vram_gb = 0.0
+            try:
+                props = torch.cuda.get_device_properties(self.device)
+                vram_gb = props.total_memory / (1024**3)
+                # Only enable cuDNN benchmark on GPUs with abundant VRAM headroom (>= 15.5 GB, e.g. RTX 3090/4090/A100).
+                # On 6-12 GB cards (e.g. GTX 1080 Ti), cuDNN benchmark tries to allocate multi-gigabyte workspaces
+                # triggering CUDACachingAllocator OOM warnings and PCIe memory thrashing.
+                has_high_vram = vram_gb >= 15.5
+                cap = torch.cuda.get_device_capability(self.device)
+                is_ampere_or_newer = cap[0] >= 8
+            except Exception:
+                has_high_vram = False
+
             if hasattr(torch.backends, "cudnn"):
-                torch.backends.cudnn.benchmark = False
-                torch.backends.cudnn.allow_tf32 = True
-            # Enable TensorFloat-32 for faster matrix multiplications on Ampere+ architectures
-            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "matmul"):
+                torch.backends.cudnn.benchmark = has_high_vram
+                torch.backends.cudnn.allow_tf32 = is_ampere_or_newer
+
+            # Enable TensorFloat-32 for faster matrix multiplications on Ampere+ architectures (RTX 30xx/40xx)
+            if is_ampere_or_newer and hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "matmul"):
                 torch.backends.cuda.matmul.allow_tf32 = True
+
+            logging.info(
+                f"Configured CUDA hardware backend (VRAM: {vram_gb:.1f} GB): "
+                f"cudnn.benchmark={has_high_vram}, allow_tf32={is_ampere_or_newer}"
+            )
 
             if self.args.mixed_precision == "fp16":
                 self.weight_dtype = torch.float16
