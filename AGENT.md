@@ -25,8 +25,9 @@ Welcome to **EmbedForgeAI**. This document serves as the primary technical speci
 EmbedForgeAI/
 ├── main.py                             # GUI launcher (Tkinter root)
 ├── pyproject.toml                      # Package metadata, scripts & dependencies
-├── requirements.txt                    # Pinned CUDA dependencies
-├── requirements-simple.txt             # Platform-agnostic / CPU dependencies
+├── requirements.txt                    # Generic dependencies (platform & CUDA-agnostic)
+├── requirements-pascal.txt             # Pinned CUDA dependencies for NVIDIA Pascal GPUs (GTX 1080 Ti)
+├── requirements-simple.txt             # Minimal unpinned dependencies
 ├── run.sh                              # Linux/macOS portable launcher
 ├── run.bat                             # Windows launcher
 ├── run_manual.sh                       # CLI automated pipeline script

@@ -61,12 +61,18 @@ source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 Choose the dependency profile matching your hardware:
 
-**Option A: Modern NVIDIA GPUs (RTX 20xx / 30xx / 40xx series)**:
+**Option A: Standard / Modern Environments (Generic)**:
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
 pip install -e .
 ```
+> [!TIP]
+> If you wish to pair PyTorch with a specific CUDA wheel (e.g. CUDA 12.6 or 12.8) or ROCm, you can install PyTorch from PyTorch's official index prior to installing requirements:
+> ```bash
+> pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+> pip install -r requirements.txt
+> ```
 
 **Option B: Legacy NVIDIA Pascal GPUs (GTX 1080 Ti / 1080 / 1070 / 1060 series)**:
 ```bash
@@ -75,7 +81,7 @@ pip install -r requirements-pascal.txt
 pip install -e .
 ```
 
-**Option C: Basic / CPU or Non-CUDA Environments**:
+**Option C: Minimal Unpinned Dependencies**:
 ```bash
 pip install -r requirements-simple.txt
 pip install -e .
