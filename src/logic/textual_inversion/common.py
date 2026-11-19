@@ -143,6 +143,14 @@ class BaseTextualInversionTrainer:
 
     def _setup_precision(self):
         if self.device.type == "cuda":
+            # Enable hardware kernel benchmarking for fixed training resolutions (512px / 1024px)
+            if hasattr(torch.backends, "cudnn"):
+                torch.backends.cudnn.benchmark = True
+                torch.backends.cudnn.allow_tf32 = True
+            # Enable TensorFloat-32 for faster matrix multiplications on Ampere+ architectures
+            if hasattr(torch.backends, "cuda") and hasattr(torch.backends.cuda, "matmul"):
+                torch.backends.cuda.matmul.allow_tf32 = True
+
             if self.args.mixed_precision == "fp16":
                 self.weight_dtype = torch.float16
                 self.amp_dtype = torch.float16
