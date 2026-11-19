@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Any, Dict, Optional
@@ -129,6 +130,14 @@ class EmbeddingInspectorDialog(tk.Toplevel):
         self.btn_copy_prompt = ttk.Button(btn_bar, text="💬 Copy Prompt Token", command=self.copy_token, state="disabled")
         self.btn_copy_prompt.pack(side=tk.LEFT, padx=6)
 
+        self.btn_test_embedding = ttk.Button(
+            btn_bar,
+            text="🎨 Test in Preview",
+            command=self.test_embedding,
+            state="disabled",
+        )
+        self.btn_test_embedding.pack(side=tk.LEFT, padx=6)
+
         self.lbl_feedback = ttk.Label(btn_bar, text="", font=("TkDefaultFont", 9), foreground="#006622")
         self.lbl_feedback.pack(side=tk.LEFT, padx=10)
 
@@ -148,10 +157,12 @@ class EmbeddingInspectorDialog(tk.Toplevel):
         self._info = info
 
         if not info["exists"]:
+            self.btn_test_embedding.config(state="disabled")
             messagebox.showerror("File Error", info.get("error", "File could not be found."))
             return
 
         if not info["is_valid"]:
+            self.btn_test_embedding.config(state="disabled")
             messagebox.showwarning("Parse Warning", info.get("error", "Could not parse embedding."))
             return
 
@@ -180,6 +191,15 @@ class EmbeddingInspectorDialog(tk.Toplevel):
 
         self.btn_copy_report.config(state="normal")
         self.btn_copy_prompt.config(state="normal")
+        self.btn_test_embedding.config(state="normal")
+
+    def test_embedding(self):
+        f = self.file_path_var.get().strip()
+        if not f or not Path(f).exists():
+            return
+        from src.ui.ui_inference_tester import EmbeddingInferenceTesterWindow
+
+        EmbeddingInferenceTesterWindow(self.dialog, initial_embedding_path=f)
 
     def copy_report(self):
         if not self._info:
