@@ -110,13 +110,19 @@ class TextualInversionUI:
 
         ttk.Button(
             tools_frame,
-            text="⚡ System & GPU Diagnostics",
+            text="⚡ System Diagnostics",
             command=self.show_system_diagnostics,
-        ).pack(side=tk.LEFT, padx=(0, 8))
+        ).pack(side=tk.LEFT, padx=(0, 6))
 
         ttk.Button(
             tools_frame,
-            text="📖 Help & Documentation",
+            text="🔍 Inspect Embedding",
+            command=self.show_embedding_inspector,
+        ).pack(side=tk.LEFT, padx=(0, 6))
+
+        ttk.Button(
+            tools_frame,
+            text="📖 Documentation",
             command=self.show_docs,
         ).pack(side=tk.LEFT)
 
@@ -144,6 +150,10 @@ class TextualInversionUI:
     def show_system_diagnostics(self):
         from src.ui.ui_diagnostics import show_system_diagnostics_dialog
         show_system_diagnostics_dialog(self.root, target_path=".")
+
+    def show_embedding_inspector(self):
+        from src.ui.ui_embedding_inspector import show_embedding_inspector_dialog
+        show_embedding_inspector_dialog(self.root)
 
     def show_docs(self):
         from src.logic.system_info import open_folder_in_file_manager
