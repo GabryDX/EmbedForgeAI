@@ -14,7 +14,7 @@ class EmbeddingInspectorDialog(tk.Toplevel):
     def __init__(self, parent: tk.Misc, initial_file: Optional[str] = None):
         super().__init__(parent)
         self.title("Embedding Inspector & Health Validator")
-        self.geometry("750x620")
+        self.geometry("1200x620")
         self.minsize(620, 500)
         self.resizable(True, True)
 

@@ -23,7 +23,7 @@ class SystemDiagnosticsDialog(tk.Toplevel):
         self._is_loading = False
 
         self.title("System & Hardware Diagnostics")
-        self.geometry("800x600")
+        self.geometry("800x940")
         self.minsize(640, 520)
         self.resizable(True, True)
 
@@ -42,7 +42,7 @@ class SystemDiagnosticsDialog(tk.Toplevel):
             py = parent.winfo_rooty()
 
             w = 800
-            h = 600
+            h = 940
             x = px + max(0, (pw - w) // 2)
             y = py + max(0, (ph - h) // 2)
             self.geometry(f"{w}x{h}+{x}+{y}")
