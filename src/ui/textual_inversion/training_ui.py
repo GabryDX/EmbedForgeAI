@@ -427,9 +427,6 @@ class TextualInversionTrainingUI:
         ttk.Button(tools_frame, text="Open Output Directory", command=self.open_output_dir).grid(
             row=0, column=2, sticky=tk.W, pady=4, padx=5
         )
-        ttk.Button(tools_frame, text="System & GPU Diagnostics", command=self.show_system_diagnostics).grid(
-            row=0, column=3, sticky=tk.W, pady=4, padx=5
-        )
 
         row_index += 1
 
@@ -540,11 +537,6 @@ class TextualInversionTrainingUI:
             return
         from src.logic.system_info import open_folder_in_file_manager
         open_folder_in_file_manager(folder)
-
-    def show_system_diagnostics(self):
-        from src.ui.ui_diagnostics import show_system_diagnostics_dialog
-        folder = self.output_dir_var.get().strip() or "."
-        show_system_diagnostics_dialog(self.root, target_path=folder)
 
     def show_help_window(self):
         import tkinter.font as tkfont

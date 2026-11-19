@@ -486,9 +486,6 @@ class TextualInversionDataPreparationUI:
         )
         self.train_bridge_button.pack(side=tk.LEFT, padx=5)
 
-        self.diag_button = ttk.Button(button_frame, text="System Diagnostics", command=self.show_system_diagnostics)
-        self.diag_button.pack(side=tk.LEFT, padx=5)
-
         self.exit_button = ttk.Button(button_frame, text="Exit", command=self._on_closing)
         self.exit_button.pack(side=tk.LEFT, padx=5)
 
@@ -507,11 +504,6 @@ class TextualInversionDataPreparationUI:
             set_last_value("train_dataset_folder", str(Path(folder).resolve()))
         from src.ui.ui_main import open_train_textual_inversion_window
         open_train_textual_inversion_window()
-
-    def show_system_diagnostics(self):
-        from src.ui.ui_diagnostics import show_system_diagnostics_dialog
-        folder = self.output_folder_var.get().strip() or "."
-        show_system_diagnostics_dialog(self.root, target_path=folder)
 
     def show_help_window(self):
         import os
