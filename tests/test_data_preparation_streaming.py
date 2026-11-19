@@ -93,6 +93,24 @@ class TestDataPreparationStreaming(unittest.TestCase):
         with Image.open(self.output_dir / "img1_squared_64.jpg") as im1:
             self.assertEqual(im1.size, (64, 64))
 
+    def test_run_streaming_preserves_existing_captions(self):
+        # Create an existing caption for img1
+        (self.input_dir / "img1.txt").write_text("a photo of a blue rectangle", encoding="utf-8")
+
+        pipeline = DataPreparationPipeline(step3_size=128)
+        pipeline.run_streaming(
+            input_path=str(self.input_dir),
+            output_path=str(self.output_dir),
+            steps_to_run=[1, 3],
+        )
+
+        # Both the processed image and matching .txt caption should exist
+        img_out = self.output_dir / "img1_squared_128.jpg"
+        txt_out = self.output_dir / "img1_squared_128.txt"
+        self.assertTrue(img_out.exists())
+        self.assertTrue(txt_out.exists())
+        self.assertEqual(txt_out.read_text(encoding="utf-8"), "a photo of a blue rectangle")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -289,7 +289,8 @@ class CaptionedImageDataset(Dataset):
             top = (height - crop) // 2
             image = image.crop((left, top, left + crop, top + crop))
 
-        image = image.resize((self.size, self.size), resample=Image.BICUBIC)
+        resample_filter = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+        image = image.resize((self.size, self.size), resample=resample_filter)
 
         image = np.array(image).astype(np.float32) / 255.0
         image = image * 2.0 - 1.0  # [0,1] -> [-1,1]
