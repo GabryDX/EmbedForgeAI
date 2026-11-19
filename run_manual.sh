@@ -3,9 +3,10 @@ set -e  # Exit immediately if a command exits with a non-zero status
 
 # Usage function
 usage() {
-    echo "Usage: $0 -f <folder_path> [-s] [-e <embedding_name>] [-p <placeholder_token>] [-i <initializer_token>] [-m <model_family>]"
+    echo "Usage: $0 -f <folder_path> [-s] [-r <requirements_file>] [-e <embedding_name>] [-p <placeholder_token>] [-i <initializer_token>] [-m <model_family>]"
     echo "  -f <folder_path>        : Path to the input dataset folder"
     echo "  -s                      : Skip pip install steps"
+    echo "  -r <requirements_file>  : Specify custom requirements file (default: auto-detected, or requirements.txt)"
     echo "  -e <embedding_name>     : Name for the embedding (default: myembedding)"
     echo "  -p <placeholder_token>  : Placeholder token (default: <custom_token>)"
     echo "  -i <initializer_token>  : Initializer token (default: photo)"
@@ -14,17 +15,22 @@ usage() {
 }
 
 SKIP_PIP=0
+REQ_FILE=""
 EMBEDDING_NAME="myembedding"
 PLACEHOLDER_TOKEN="<custom_token>"
 INITIALIZER_TOKEN="photo"
 MODEL_FAMILY="sd15"
 
 # Parse command line arguments
-while getopts "f:se:p:i:m:" opt; do
+while getopts "hf:sr:e:p:i:m:" opt; do
     case ${opt} in
+        h ) usage
+            ;;
         f ) FOLDER_PATH="$OPTARG"
             ;;
         s ) SKIP_PIP=1
+            ;;
+        r ) REQ_FILE="$OPTARG"
             ;;
         e ) EMBEDDING_NAME="$OPTARG"
             ;;
@@ -91,11 +97,40 @@ elif [ -f venv/bin/activate ]; then
     source venv/bin/activate || { echo "Failed to activate virtual environment (venv)"; exit 1; }
 fi
 
+# Detect NVIDIA Pascal architecture (GTX 1080/1070/1060/Titan X Pascal, compute capability 6.x)
+detect_pascal_gpu() {
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        local gpu_info
+        gpu_info=$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader 2>/dev/null || true)
+        if echo "$gpu_info" | grep -Ei "6\.[0-2]|1080|1070|1060|titan x|pascal" >/dev/null 2>&1; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# Resolve requirements file
+if [ -n "$REQ_FILE" ]; then
+    if [ ! -f "$REQ_FILE" ]; then
+        echo "Error: Specified requirements file '$REQ_FILE' does not exist."
+        exit 1
+    fi
+else
+    if detect_pascal_gpu && [ -f "requirements-pascal.txt" ]; then
+        echo "Detected NVIDIA Pascal GPU architecture (Compute Cap 6.x / GTX 10-series)."
+        echo "Auto-selecting requirements-pascal.txt for maximum hardware compatibility."
+        REQ_FILE="requirements-pascal.txt"
+    elif [ -f "requirements.txt" ]; then
+        REQ_FILE="requirements.txt"
+    fi
+fi
+
 # Update pip and install requirements unless skipped
 if [ "$SKIP_PIP" -eq 0 ]; then
-    if [ -f requirements.txt ]; then
+    if [ -n "$REQ_FILE" ] && [ -f "$REQ_FILE" ]; then
+        echo "Installing requirements from '$REQ_FILE'..."
         pip install --upgrade pip || { echo "Failed to upgrade pip"; exit 1; }
-        pip install -r requirements.txt || { echo "Failed to install requirements"; exit 1; }
+        pip install -r "$REQ_FILE" || { echo "Failed to install requirements"; exit 1; }
     fi
 else
     echo "Skipping pip install steps as requested."
