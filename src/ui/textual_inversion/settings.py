@@ -56,6 +56,7 @@ def build_args(ui):
 
         logging_steps=ui.logging_steps_var.get(),
         save_steps=ui.save_steps_var.get(),
+        save_best_on_improve=getattr(ui, "save_best_on_improve_var", None).get() if hasattr(ui, "save_best_on_improve_var") else True,
         preview_steps=ui.preview_steps_var.get(),
 
         preview_prompt=ui.preview_prompt_var.get().strip() or None,
@@ -121,7 +122,9 @@ def apply_settings_dict(ui, settings: dict):
 
         "logging_steps": ui.logging_steps_var,
         "save_steps": ui.save_steps_var,
+        "save_best_on_improve": getattr(ui, "save_best_on_improve_var", None),
         "preview_steps": ui.preview_steps_var,
+        "cache_latents": getattr(ui, "cache_latents_var", None),
 
         "preview_prompt": ui.preview_prompt_var,
         "preview_inference_steps": ui.preview_inference_steps_var,
@@ -138,7 +141,7 @@ def apply_settings_dict(ui, settings: dict):
     ui._lr_sync_guard = True
     try:
         for key, var in field_map.items():
-            if key not in settings:
+            if var is None or key not in settings:
                 continue
 
             value = settings[key]
@@ -257,6 +260,10 @@ def reset_all(ui):
     ui.enable_vae_slicing_var.set(DEFAULTS["enable_vae_slicing"])
     ui.enable_vae_tiling_var.set(DEFAULTS["enable_vae_tiling"])
     ui.enable_xformers_var.set(DEFAULTS["enable_xformers"])
+    if hasattr(ui, "save_best_on_improve_var"):
+        ui.save_best_on_improve_var.set(DEFAULTS.get("save_best_on_improve", True))
+    if hasattr(ui, "cache_latents_var"):
+        ui.cache_latents_var.set(DEFAULTS.get("cache_latents", True))
 
     lr.with_lr_sync_guard(ui, lambda: lr.sync_all_abs_from_base_and_factors(ui))
     lr.update_lr_scheduler_visibility(ui)

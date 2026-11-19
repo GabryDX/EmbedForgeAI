@@ -46,6 +46,7 @@ DEFAULTS = {
 
     "logging_steps": 10,
     "save_steps": 200,
+    "save_best_on_improve": True,
     "preview_steps": 100,
 
     "preview_prompt": "",

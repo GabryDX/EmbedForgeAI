@@ -103,6 +103,8 @@ class TextualInversionTrainingUI:
         self.enable_vae_slicing_var = tk.BooleanVar(value=DEFAULTS["enable_vae_slicing"])
         self.enable_vae_tiling_var = tk.BooleanVar(value=DEFAULTS["enable_vae_tiling"])
         self.enable_xformers_var = tk.BooleanVar(value=DEFAULTS["enable_xformers"])
+        self.save_best_on_improve_var = tk.BooleanVar(value=DEFAULTS.get("save_best_on_improve", True))
+        self.cache_latents_var = tk.BooleanVar(value=DEFAULTS.get("cache_latents", True))
 
     def on_model_family_changed(self, *_args):
         family = self.model_family_var.get().strip()
@@ -439,6 +441,8 @@ class TextualInversionTrainingUI:
         ttk.Checkbutton(checks_frame, text="Enable VAE Slicing", variable=self.enable_vae_slicing_var).grid(row=1, column=0, sticky=tk.W, padx=5)
         ttk.Checkbutton(checks_frame, text="Enable VAE Tiling", variable=self.enable_vae_tiling_var).grid(row=1, column=1, sticky=tk.W, padx=5)
         ttk.Checkbutton(checks_frame, text="Enable xFormers", variable=self.enable_xformers_var).grid(row=1, column=2, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Save Best on Improvement", variable=self.save_best_on_improve_var).grid(row=2, column=0, sticky=tk.W, padx=5)
+        ttk.Checkbutton(checks_frame, text="Pre-cache VAE Latents", variable=self.cache_latents_var).grid(row=2, column=1, sticky=tk.W, padx=5)
 
         row_index += 1
         self.button_frame_row = row_index

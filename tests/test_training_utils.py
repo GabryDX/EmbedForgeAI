@@ -179,6 +179,21 @@ class TestTrainingUtils(unittest.TestCase):
             item2 = ds[0]
             self.assertIs(item1, item2)
 
+    def test_save_best_on_improve_defaults_and_parsers(self):
+        from src.ui.textual_inversion.defaults import DEFAULTS
+        self.assertIn("save_best_on_improve", DEFAULTS)
+        self.assertTrue(DEFAULTS["save_best_on_improve"])
+
+        from src.logic.textual_inversion.sd15 import build_arg_parser as build_sd15_parser
+        parser15 = build_sd15_parser()
+        args15 = parser15.parse_args(["--dataset_dir", "dummy", "--placeholder_token", "<test>", "--save_best_on_improve"])
+        self.assertTrue(args15.save_best_on_improve)
+
+        from src.logic.textual_inversion.sdxl import build_arg_parser as build_sdxl_parser
+        parser_xl = build_sdxl_parser()
+        args_xl = parser_xl.parse_args(["--dataset_dir", "dummy", "--placeholder_token", "<test>", "--save_best_on_improve"])
+        self.assertTrue(args_xl.save_best_on_improve)
+
 
 if __name__ == "__main__":
     unittest.main()

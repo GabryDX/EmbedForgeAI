@@ -432,8 +432,9 @@ class BaseTextualInversionTrainer:
                     call_cb("on_loss", global_step, ema_loss)
                     call_cb("on_raw_loss", global_step, raw_loss)
 
-                    if self.args.early_stopping_patience > 0:
-                        improved = ema_loss < (best_smoothed_loss - self.args.early_stopping_min_delta)
+                    track_best = (self.args.early_stopping_patience > 0) or getattr(self.args, "save_best_on_improve", False)
+                    if track_best:
+                        improved = ema_loss < (best_smoothed_loss - getattr(self.args, "early_stopping_min_delta", 0.0))
                         if improved:
                             best_smoothed_loss = ema_loss
                             early_stop_counter = 0
@@ -443,7 +444,7 @@ class BaseTextualInversionTrainer:
                         else:
                             early_stop_counter += 1
 
-                        if early_stop_counter >= self.args.early_stopping_patience:
+                        if self.args.early_stopping_patience > 0 and early_stop_counter >= self.args.early_stopping_patience:
                             self._emit_log(
                                 callbacks,
                                 call_cb,
