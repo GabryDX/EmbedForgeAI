@@ -1,4 +1,4 @@
-# EmbedForgeAI — AI Agent & Developer Guide (`AGENT.md`)
+# EmbedForgeAI — AI Agent & Developer Guide (`AGENTS.md`)
 
 Welcome to **EmbedForgeAI**. This document serves as the primary technical specification, operational reference, and implementation guide for autonomous AI agents, coding assistants, and contributors interacting with this codebase.
 
@@ -33,7 +33,7 @@ EmbedForgeAI/
 ├── run_manual.sh                       # CLI automated pipeline script
 ├── LICENSE                             # MIT License
 ├── README.md                           # User documentation
-├── AGENT.md                            # Agent instructions and technical guide (this file)
+├── AGENTS.md                           # Agent instructions and technical guide (this file)
 ├── SECURITY.md                         # Security policy and vulnerability reporting
 ├── src/
 │   ├── logic/                          # Headless computational engines
